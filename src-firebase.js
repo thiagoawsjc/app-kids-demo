@@ -5,6 +5,6 @@ export {
   signInWithPopup, GoogleAuthProvider, sendEmailVerification, sendPasswordResetEmail, signOut, deleteUser,
 } from 'firebase/auth';
 export {
-  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc,
+  getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, query, where, orderBy, limit, setDoc, updateDoc, deleteDoc,
   writeBatch, serverTimestamp, Timestamp, setLogLevel,
 } from 'firebase/firestore/lite';

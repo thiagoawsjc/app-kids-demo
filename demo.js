@@ -5,9 +5,9 @@ import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 const KEY = 'app-kids-demo-1';
-const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], settings: { church_name: 'Ministério infantil', version: 1 } });
+const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], photos: [], settings: { church_name: 'Ministério infantil', version: 1 } });
 let db = empty();
-try { db = JSON.parse(localStorage.getItem(KEY)) || db; } catch { /* sem armazenamento: vale enquanto a página estiver aberta */ }
+try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* sem armazenamento: vale enquanto a página estiver aberta */ }
 let login = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* idem */ } };
 const id = () => Math.random().toString(36).slice(2, 12);
@@ -20,8 +20,8 @@ const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db
 
 function show(title, body, extra = {}) {
   const me = db.user && self();
-  render({ settings: settings(), me: me && withPhoto(me), title, body, banner: db.settings.banner, ...extra,
-    image: (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'crianca' ? db.children : db.people, key).photo) });
+  render({ settings: settings(), me: me && withPhoto(me), role: 'admin', title, body, banner: db.settings.banner, ...extra,
+    image: (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'historico' ? db.photos : kind === 'crianca' ? db.children : db.people, key).photo) });
 }
 const note = (text) => html`<p class="msg">${text}</p>`;
 
@@ -72,7 +72,11 @@ const pages = {
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe">Ver como a equipe lê</a>`);
   },
   rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map(withPhoto), rooms: db.rooms })); },
-  settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), staff: db.staff, message, notice })); },
+  settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
+  manage(notice) {
+    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin' }, ...db.staff.map((m) => ({ role: 'staff', ...m }))],
+      changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
+  },
 };
 
 function go(path) {
@@ -81,41 +85,48 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'gerenciar' ? pages.manage() : pages.staff();
   return pages.home();
 }
 
+const chosen = async (f, old) => (await photo(f.photo)) || f.photo_draft || old?.photo;
+const draft = (x, old) => ({ has_photo: Boolean(x.photo || old?.photo), photo_draft: x.photo !== old?.photo && x.photo });
+const keepPhoto = (kind, old, x) => { if (old?.photo && old.photo !== x.photo) db.photos.push({ id: id(), kind, owner_id: old.id, name: old.name, photo: old.photo, at: Date.now() }); };
 async function savePerson(f, key) {
   const me = key === 'eu';
   const p = { name: cleanText(f.name), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), cpf: digits(f.cpf), can_pickup: me || f.can_pickup === '1' };
+  const old = me ? self() : find(db.people, key);
   try {
+    p.photo = await chosen(f, old);
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
     if (!validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
-    const old = me ? self() : find(db.people, key);
-    p.photo = (await photo(f.photo)) || old?.photo;
+    if (!p.photo) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
+    keepPhoto('pessoa', old, p);
     if (old) Object.assign(old, p, old.whatsapp !== p.whatsapp && { whatsapp_verified_at: null });
     else db.people.push({ id: id(), is_self: me, ...p });
     save(); pages.home();
   } catch (e) {
     if (!(e instanceof Invalid)) throw e;
-    personForm({ ...f, id: me ? self()?.id : key, can_pickup: f.can_pickup === '1' }, key, e.message);
+    personForm({ ...f, ...draft(p, old), id: me ? self()?.id : key, can_pickup: f.can_pickup === '1' }, key, e.message);
   }
 }
 async function saveChild(f, key) {
   const c = { name: cleanText(f.name), birth: f.birth, cpf: digits(f.cpf), rg: cleanText(f.rg, 20), food: cleanText(f.food, 200) };
+  const old = find(db.children, key);
   try {
+    c.photo = await chosen(f, old);
     if (c.name.length < 3) throw new Invalid('Digite o nome completo da criança.');
     if (!validBirth(c.birth)) throw new Invalid('Confira a data de nascimento. O cadastro é para menores de 18 anos.');
     if (!validCpf(c.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
     if (db.children.some((x) => x.cpf === c.cpf && x.id !== key)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
-    const old = find(db.children, key);
-    c.photo = (await photo(f.photo)) || old?.photo;
+    if (!c.photo) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
+    keepPhoto('crianca', old, c);
     if (old) Object.assign(old, c); else db.children.push({ id: id(), ...c });
     save(); pages.home();
   } catch (e) {
     if (!(e instanceof Invalid)) throw e;
-    childForm(f, key, e.message);
+    childForm({ ...f, ...draft(c, old) }, key, e.message);
   }
 }
 function example() {
@@ -161,8 +172,10 @@ async function submit(path, f) {
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
     db.staff = db.staff.filter((m) => m.email !== email);
-    if (email && c !== 'excluir') db.staff.push({ email });
-    save(); return pages.settings();
+    if (email && c !== 'excluir') db.staff.push({ email, name: cleanText(f.name), role: f.role });
+    save(); return pages.manage('Equipe atualizada.');
+  } else if (b === 'fotos') {
+    db.photos = db.photos.filter((h) => h.id !== c); save(); return pages.manage('Foto antiga apagada.');
   } else if (b === 'ajustes') {
     try {
       const s = db.settings;

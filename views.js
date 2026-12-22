@@ -21,17 +21,21 @@ export function scanProblem(p, last) {
     : { title: 'Entrada não registrada', text: `${p.child} não consta no Kids. Leia primeiro o QR Code de entrada.` };
 }
 
+export const ROLES = { admin: 'Administrador', staff: 'Professor' };
+const badge = (role) => html`<span class="badge ${role}">${ROLES[role] || 'Família'}</span>`;
+const day = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(d));
+
 const pic = (kind, row, cls = 'pic') => row.has_photo
   ? html`<img class="${cls}" src="/foto/${kind}/${row.id}" alt="Foto de ${row.name}">`
   : html`<div class="${cls}" aria-hidden="true">${row.name[0]}</div>`;
 const error = (text) => text && html`<p class="msg err" role="alert">${text}</p>`;
 const logo = (s) => html`<a class="logo" href="/">${s.has_logo ? html`<img src="/marca/logo?v=${s.version}" alt="${s.church_name}">` : s.church_name}</a>`;
 
-export function layout({ settings: s, user, title, body, login, bare, scripts = [] }) {
+export function layout({ settings: s, user, title, body, login, bare, role, scripts = [] }) {
   return `<!doctype html>${html`<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} | ${s.church_name}</title><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/marca/fundo.css?v=${s.version}">
 ${scripts.map((src) => html`<script src="${src}" defer></script>`)}</head><body class="${login ? 'login' : ''}">
-${!bare && html`<header class="banner"><div class="top">${logo(s)}${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}Oi, ${user.self.name.split(' ')[0]}</a>`}</div></header>`}
+${!bare && html`<header class="banner"><div class="top">${logo(s)}${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}<span>Oi, ${user.self.name.split(' ')[0]}${badge(role)}</span></a>`}</div></header>`}
 ${body}</body></html>`}`;
 }
 
@@ -52,7 +56,7 @@ export const codePage = ({ manual, action, target, hidden, message, back }) => h
 <label>Código<input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
 <button>Confirmar</button></form><a href="${back}">Voltar</a></main>`;
 
-const photoField = (row, text) => html`<label>${text}<small>${row?.has_photo ? 'Envie outra só se quiser trocar.' : 'JPG ou PNG, até 8 MB.'}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>`;
+const photoField = (row, text) => html`<label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : 'Obrigatória. Rosto de frente e bem visível.'}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${row?.has_photo ? '' : html`required`}></label>${row?.photo_draft && html`<input type="hidden" name="photo_draft" value="${row.photo_draft}">`}`;
 
 export const personPage = ({ person: p = {}, self, message, action, id }) => html`<main>
 <div><h1>${self ? 'Seus dados' : id ? 'Editar responsável' : 'Novo responsável'}</h1><p class="soft">${self ? 'Você também poderá retirar seus filhos.' : 'Mãe, pai, avós ou outra pessoa de confiança.'}</p></div>${error(message)}
@@ -66,7 +70,7 @@ ${!self && html`<label class="check"><input type="checkbox" name="can_pickup" va
 <button>Salvar</button></form>
 ${self && !id && html`<form method="post" action="/sair"><button class="link">Sair</button></form>`}
 ${id && !self && html`<form method="post" action="/responsaveis/${id}/excluir" data-confirm="Excluir este responsável?"><button class="link bad">Excluir responsável</button></form>`}
-${self && id && html`<div class="row wrap"><form method="post" action="/sair"><button class="link">Sair</button></form><form method="post" action="/conta/excluir" data-confirm="Excluir sua conta, seus filhos e todas as fotos? Não dá para desfazer."><button class="link bad">Excluir minha conta</button></form></div>`}</main>`;
+${self && id && html`<div class="row wrap"><form method="post" action="/sair"><button class="link">Sair</button></form><form method="post" action="/conta/excluir" data-confirm="Excluir sua conta e seus filhos? Não dá para desfazer."><button class="link bad">Excluir minha conta</button></form></div>`}</main>`;
 
 export const childPage = ({ child: c = {}, message, action, id }) => html`<main><h1>${id ? 'Editar criança' : 'Cadastrar criança'}</h1>${error(message)}
 <form method="post" action="${action}" enctype="multipart/form-data">
@@ -76,23 +80,23 @@ export const childPage = ({ child: c = {}, message, action, id }) => html`<main>
 <label>RG (se tiver)<input name="rg" value="${c.rg}" maxlength="20"></label></div>
 <label>Restrição alimentar<small>Exemplo: alergia a leite. Deixe em branco se não tiver.</small><input name="food" value="${c.food}" maxlength="200"></label>
 ${photoField(c, 'Foto da criança')}
-${!id && html`<label class="check"><input type="checkbox" name="consent" value="1" required><span>Sou responsável por esta criança e autorizo a igreja a usar estes dados e a foto somente para identificação, cuidado e retirada. Posso excluir tudo quando quiser.</span></label>`}
+${!id && html`<label class="check"><input type="checkbox" name="consent" value="1" required><span>Sou responsável por esta criança e autorizo a igreja a usar estes dados e a foto somente para identificação, cuidado e retirada. Posso excluir o cadastro quando quiser. Fotos trocadas ficam em um histórico que só a administração da igreja vê e apaga.</span></label>`}
 <button>Salvar</button></form>
 ${id && html`<form method="post" action="/filhos/${id}/excluir" data-confirm="Excluir o cadastro desta criança?"><button class="link bad">Excluir criança</button></form>`}</main>`;
 
 export const homePage = ({ user, children, people, whatsappEnabled, isStaff, notice }) => {
-  const pickers = people.filter((p) => p.can_pickup);
+  const pickers = people.filter((p) => p.can_pickup && p.has_photo);
   return html`<main>${notice && html`<p class="msg" role="status">${notice}</p>`}
 ${isStaff && html`<a class="btn dark" href="/equipe">Abrir área da equipe</a>`}
 ${whatsappEnabled && !user.self.whatsapp_verified_at && html`<form method="post" action="/whatsapp"><p class="msg warn">Falta confirmar seu WhatsApp ${formatWhatsapp(user.self.whatsapp)}.</p><button class="alt">Receber código no WhatsApp</button></form>`}
 <h1>Seus filhos</h1>
 ${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div class="grow"><h2>${c.name}</h2><p class="soft">${ageText(c.birth)}, ${c.room ? `Sala ${c.room}` : 'sala a definir pela equipe'}</p>${c.inside && html`<p class="in">No Kids desde ${time(c.inside_at)}</p>`}</div><a href="/filhos/${c.id}">Editar</a></div>
-<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
-${c.inside ? html`<label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>Gerar QR Code de entrada</button>`}</form></section>`)}
+${!c.has_photo ? html`<p class="msg warn">Falta a foto. Toque em Editar para colocar e liberar o QR Code.</p>` : html`<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
+${c.inside ? html`<label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>Gerar QR Code de entrada</button>`}</form>`}</section>`)}
 <a class="btn ${children.length ? 'alt' : ''}" href="/filhos/novo">${children.length ? 'Cadastrar outra criança' : 'Cadastrar criança'}</a>
 <h2>Mãe e responsáveis</h2>
 ${!people.some((p) => p.relation === 'Mãe') && html`<p class="msg warn">Falta cadastrar a mãe.</p>`}
-<ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${p.can_pickup ? 'pode retirar' : 'não pode retirar'}</p></div><a href="${p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`}">Editar</a></li>`)}</ul>
+<ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div><a href="${p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`}">Editar</a></li>`)}</ul>
 <a class="btn alt" href="/responsaveis/novo">Adicionar responsável</a></main>`;
 };
 
@@ -104,7 +108,7 @@ ${p.active && html`<button id="enviar" type="button" data-img="/passe/${p.id}/qr
 <a class="btn alt" href="/">Voltar</a></main>`;
 
 const foodNote = (food) => food && html`<p class="msg warn">Restrição alimentar: ${food}</p>`;
-const staffNav = (admin) => html`<nav><a href="/equipe">Ler QR Code</a><a href="/equipe/criancas">Crianças e salas</a>${admin && html`<a href="/equipe/ajustes">Ajustes da igreja</a>`}<a href="/">Meu cadastro</a></nav>`;
+const staffNav = (admin) => html`<nav><a href="/equipe">Ler QR Code</a><a href="/equipe/criancas">Crianças e salas</a>${admin && html`<a href="/equipe/gerenciar">Gerenciamento</a><a href="/equipe/ajustes">Ajustes da igreja</a>`}<a href="/">Meu cadastro</a></nav>`;
 
 export const scanPage = ({ waiting, admin, inside, pickups, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Entrada e retirada</h1>
 <button id="abrir" type="button">Ler QR Code</button><video id="camera" playsinline muted hidden></video><p id="aviso" class="soft" role="status"></p>
@@ -117,7 +121,6 @@ export const resultPage = ({ pass: p, problem }) => problem
   : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? 'Entrada no Kids' : 'Retirada autorizada'}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 <div class="facts"><div>Sala<strong>${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${foodNote(p.food)}
 <div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
-${!p.person_photo && html`<p class="msg warn">Sem foto deste responsável. Confira um documento.</p>`}
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? 'Confirmar entrada' : 'Confirmar retirada'}</button></form><a href="/equipe">Cancelar</a></main>`;
 
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Crianças e salas</h1>
@@ -126,14 +129,24 @@ ${children.map((c) => html`<section class="card"><div class="row">${pic('crianca
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room"><option value="">A definir</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label><button class="alt">Salvar sala</button></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
-export const settingsPage = ({ settings: s, staff, message, notice }) => html`<main>${staffNav(true)}<h1>Ajustes da igreja</h1>${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}
+export const settingsPage = ({ settings: s, message, notice }) => html`<main>${staffNav(true)}<h1>Ajustes da igreja</h1>${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <form method="post" action="/equipe/ajustes" enctype="multipart/form-data"><label>Nome que aparece no app<input name="church_name" value="${s.church_name}" maxlength="60" required></label>
 <label>Logotipo<small>PNG ou JPG, até 8 MB.</small><input type="file" name="logo" accept="image/jpeg,image/png,image/webp"></label>
 <label>Banner de fundo<small>Imagem deitada. Sem banner, aparece o desenho da igrejinha.</small><input type="file" name="banner" accept="image/jpeg,image/png,image/webp"></label>
-${s.has_banner && html`<label class="check"><input type="checkbox" name="remove_banner" value="1"><span>Voltar para o desenho da igrejinha</span></label>`}<button>Salvar</button></form>
-<h2>Equipe</h2><p class="soft">Estas pessoas podem ler o QR Code e ver as crianças. Elas entram com o próprio e-mail.</p>
-<ul>${staff.map((m) => html`<li><form method="post" action="/equipe/membros/excluir"><input type="hidden" name="email" value="${m.email}"><div class="row wrap"><span class="grow">${m.email}</span><button class="link bad">Remover</button></div></form></li>`)}</ul>
-<form method="post" action="/equipe/membros"><label>E-mail da pessoa<input type="email" name="email" required></label><button class="alt">Adicionar à equipe</button></form></main>`;
+${s.has_banner && html`<label class="check"><input type="checkbox" name="remove_banner" value="1"><span>Voltar para o desenho da igrejinha</span></label>`}<button>Salvar</button></form></main>`;
+
+export const managePage = ({ me, staff, changes, more, message, notice }) => html`<main>${staffNav(true)}<h1>Gerenciamento</h1>${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}
+<h2>Quem tem acesso</h2><p class="soft">Professor lê os QR Codes, vê as crianças e define a sala. Administrador também cuida da equipe, das salas, dos ajustes e do histórico de fotos.</p>
+<ul>${staff.map((m) => html`<li class="card"><div class="row"><div class="grow"><h3>${m.name || m.email}</h3>${m.name && html`<p class="soft mail">${m.email}</p>`}</div>${badge(m.role)}</div>
+${m.email === me ? html`<p class="soft">Este é o seu acesso.</p>` : html`<div class="row wrap"><form method="post" action="/equipe/membros/papel" data-confirm="1"><input type="hidden" name="email" value="${m.email}"><input type="hidden" name="name" value="${m.name}"><input type="hidden" name="role" value="${m.role === 'admin' ? 'staff' : 'admin'}"><button class="link">Tornar ${m.role === 'admin' ? 'professor' : 'administrador'}</button></form>
+<form method="post" action="/equipe/membros/excluir" data-confirm="1"><input type="hidden" name="email" value="${m.email}"><button class="link bad">Remover</button></form></div>`}</li>`)}</ul>
+<h3>Adicionar pessoa</h3><form method="post" action="/equipe/membros"><label>Nome<input name="name" maxlength="120" required></label><label>E-mail que a pessoa usa para entrar<input type="email" name="email" required></label>
+<label>Acesso<select name="role"><option value="staff">Professor</option><option value="admin">Administrador</option></select></label><button class="alt">Adicionar</button></form>
+<h2>Histórico de fotos</h2><p class="soft">Toda foto trocada fica guardada aqui. Só administradores veem e apagam.</p>
+<ul>${changes.map((h) => html`<li class="card"><div><h3>${h.name}</h3><p class="soft">${h.kind === 'crianca' ? 'Criança' : 'Responsável'}, trocada em ${day(h.at)}</p></div>
+<div class="row"><figure>${pic('historico', { ...h, has_photo: true })}<figcaption>Antes</figcaption></figure>${h.now ? html`<figure>${pic(h.kind, h.now)}<figcaption>Atual</figcaption></figure>` : html`<p class="soft">O cadastro foi excluído pela família.</p>`}</div>
+<form method="post" action="/equipe/fotos/${h.id}/excluir" data-confirm="1"><button class="link bad">Apagar foto antiga</button></form></li>`)}</ul>
+${!changes.length && html`<p class="soft">Nenhuma foto foi trocada ainda.</p>`}${more && html`<a class="btn alt" href="/equipe/gerenciar/${more}">Ver mais antigas</a>`}</main>`;
 
 export const messagePage = ({ title, text }) => html`<main><h1>${title}</h1><p>${text}</p><a class="btn" href="/">Voltar ao início</a></main>`;
 export const fields = { cpf: formatCpf, whatsapp: formatWhatsapp };

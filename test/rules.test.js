@@ -21,9 +21,11 @@ async function user(email, verified = true) {
   }
   return { uid: u.uid, db, d: (...p) => fb.doc(db, ...p), c: (p) => fb.collection(db, p) };
 }
+const PHOTO = 'data:image/jpeg;base64,AAAA';
+const NEW = 'data:image/jpeg;base64,BBBB';
 const no = (promise) => assert.rejects(promise, { code: 'permission-denied' });
-const person = (uid, more) => ({ uid, is_self: true, name: 'Ana Lima', relation: 'Mãe', whatsapp: '5511955512345', cpf_mask: '***.447.777-**', can_pickup: true, photo: null, ...more });
-const child = (uid, more) => ({ uid, name: 'Davi Lima', birth: '2020-01-02', food: '', photo: null, room: null, consent_at: fb.serverTimestamp(), ...more });
+const person = (uid, more) => ({ uid, is_self: true, name: 'Ana Lima', relation: 'Mãe', whatsapp: '5511955512345', cpf_mask: '***.447.777-**', can_pickup: true, photo: PHOTO, ...more });
+const child = (uid, more) => ({ uid, name: 'Davi Lima', birth: '2020-01-02', food: '', photo: PHOTO, room: null, consent_at: fb.serverTimestamp(), ...more });
 const later = (ms) => fb.Timestamp.fromMillis(Date.now() + ms);
 const pass = (uid, more) => ({ uid, kind: 'retirada', child_id: 'davi', person_id: uid, expires_at: later(3600e3), used_at: null, used_by: null, ...more });
 const token = (n) => `token-bem-comprido-${n}`;
@@ -92,8 +94,13 @@ test('só administrador mexe na equipe, nas salas e nos ajustes', async () => {
     await no(fb.setDoc(u.d('config', 'church'), { church_name: 'Invasão' }));
     await no(fb.getDocs(u.c('staff')));
   }
-  await no(fb.setDoc(admin.d('staff', 'novo@x.com'), { role: 'admin' }));
+  await no(fb.setDoc(admin.d('staff', 'novo@x.com'), { role: 'dono' }));
+  await fb.setDoc(admin.d('staff', 'novo@x.com'), { role: 'admin', name: 'Novo' });
+  await fb.setDoc(admin.d('staff', 'novo@x.com'), { role: 'staff', name: 'Novo' });
+  await fb.deleteDoc(admin.d('staff', 'novo@x.com'));
   await no(fb.deleteDoc(admin.d('staff', 'admin@x.com')));
+  await no(fb.setDoc(admin.d('staff', 'admin@x.com'), { role: 'staff' }));
+  await no(fb.setDoc(staff.d('staff', 'equipe@x.com'), { role: 'admin' }));
   await fb.setDoc(admin.d('config', 'church'), { church_name: 'Kids', version: 1 });
 });
 test('QR Code: só para a própria criança e pessoa autorizada, por no máximo um dia', async () => {
@@ -128,6 +135,43 @@ test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apag
   await no(fb.deleteDoc(ana.d('pickups', id)));
   await no(fb.deleteDoc(staff.d('pickups', id)));
   await no(fb.getDocs(bia.c('pickups')));
+});
+test('foto é obrigatória e a troca sempre deixa histórico, que só o administrador vê e apaga', async () => {
+  await no(fb.setDoc(ana.d('people', 'semfoto'), person(ana.uid, { is_self: false, photo: null })));
+  await no(fb.setDoc(ana.d('children', 'semfoto'), child(ana.uid, { photo: null })));
+  await fb.setDoc(ana.d('children', 'lia'), child(ana.uid, { name: 'Lia Lima' }));
+  await fb.setDoc(ana.d('people', 'tia'), person(ana.uid, { is_self: false, name: 'Eva Lima' }));
+  for (const [kind, col, id, name] of [['crianca', 'children', 'lia', 'Lia Lima'], ['pessoa', 'people', 'tia', 'Eva Lima']]) {
+    const swap = (log, more = {}, photo = NEW, u = ana) => {
+      const b = fb.writeBatch(u.db);
+      b.update(u.d(col, id), { photo, photo_log: log });
+      b.set(u.d('photos', log), { uid: u.uid, kind, owner_id: id, name, photo: PHOTO, at: fb.serverTimestamp(), ...more });
+      return b.commit();
+    };
+    await no(fb.updateDoc(ana.d(col, id), { photo: NEW }));
+    await no(fb.updateDoc(ana.d(col, id), { photo: null }));
+    await no(swap(`x-${id}`, { photo: NEW })); // histórico com foto falsa
+    await no(swap(`x-${id}`, { name: 'Outro nome' }));
+    await no(swap(`x-${id}`, {}, NEW, bia));
+    await swap(`h-${id}`);
+    await no(fb.updateDoc(ana.d(col, id), { photo: PHOTO })); // não vale reaproveitar o registro antigo
+    await no(fb.updateDoc(ana.d(col, id), { photo_log: 'outro' }));
+    await fb.updateDoc(ana.d(col, id), { name: `${name} Dias` });
+    for (const u of [ana, staff]) {
+      await no(fb.getDoc(u.d('photos', `h-${id}`)));
+      await no(fb.deleteDoc(u.d('photos', `h-${id}`)));
+    }
+    await no(fb.updateDoc(admin.d('photos', `h-${id}`), { photo: NEW }));
+  }
+  await no(fb.setDoc(ana.d('photos', 'solta'), { uid: ana.uid, kind: 'crianca', owner_id: 'lia', name: 'Lia Lima Dias', photo: NEW, at: fb.serverTimestamp() }));
+  assert.equal((await fb.getDocs(admin.c('photos'))).size, 2);
+  await fb.deleteDoc(admin.d('photos', 'h-lia'));
+});
+test('cadastro antigo sem foto não gera QR Code', async () => {
+  await fb.setDoc(ana.d('children', 'antigo'), child(ana.uid));
+  await post(`http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/children/antigo?updateMask.fieldPaths=photo`, { fields: { photo: { nullValue: null } } }, 'PATCH');
+  await no(fb.setDoc(ana.d('passes', token('antigo')), pass(ana.uid, { child_id: 'antigo' })));
+  await fb.updateDoc(ana.d('children', 'antigo'), { photo: NEW });
 });
 test('entrada esquecida há mais de 12 horas não impede a próxima', async () => {
   await fb.setDoc(ana.d('children', 'bento'), child(ana.uid, { name: 'Bento Lima' }));

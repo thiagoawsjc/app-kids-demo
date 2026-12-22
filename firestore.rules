@@ -10,10 +10,19 @@ service cloud.firestore {
     function isAdmin() { return isStaff() && get(staffDoc()).data.role == 'admin'; }
     function owns() { return verified() && resource.data.uid == me(); }
     function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
-    function photo(v, max) { return v == null || (v is string && v.size() <= max && v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
+    function photo(v, max) { return v is string && v.size() <= max && v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'); }
     function cpf(v) { return v is string && v.matches('[0-9]{11}'); }
     function person(id) { return get(/databases/$(database)/documents/people/$(id)).data; }
     function child(id) { return get(/databases/$(database)/documents/children/$(id)).data; }
+
+    // Foto trocada: a anterior precisa ir para o histórico (coleção photos) na mesma gravação.
+    function photo_kept(id) {
+      let old = resource.data; let new = request.resource.data;
+      let log = getAfter(/databases/$(database)/documents/photos/$(new.photo_log)).data;
+      return old.get('photo', null) == null || (new.photo == old.photo
+        ? new.get('photo_log', null) == old.get('photo_log', null)
+        : log.owner_id == id && log.photo == old.photo && log.at == request.time);
+    }
 
     // A criança está no Kids entre a leitura de entrada e a de retirada. Depois de 12 horas a entrada esquecida perde o efeito.
     function present(c) { return c.get('inside_at', null) != null && c.inside_at > request.time - duration.value(12, 'h'); }
@@ -26,10 +35,16 @@ service cloud.firestore {
 
     // O primeiro administrador é criado à mão no console do Firebase.
     match /staff/{address} {
+      function validStaff() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['role', 'name']) && d.role in ['staff', 'admin'] && text(d.get('name', ''), 0, 120);
+      }
       allow get: if verified() && (address == email() || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin() && request.resource.data.keys().hasOnly(['role']) && request.resource.data.role == 'staff';
-      allow delete: if isAdmin() && resource.data.role == 'staff';
+      allow create: if isAdmin() && validStaff();
+      // Ninguém muda nem remove o próprio acesso: assim sempre sobra um administrador.
+      allow update: if isAdmin() && address != email() && validStaff();
+      allow delete: if isAdmin() && address != email();
     }
 
     match /rooms/{id} {
@@ -40,7 +55,7 @@ service cloud.firestore {
     match /people/{id} {
       function valid() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['uid', 'is_self', 'name', 'relation', 'whatsapp', 'cpf_mask', 'can_pickup', 'photo'])
+        return d.keys().hasOnly(['uid', 'is_self', 'name', 'relation', 'whatsapp', 'cpf_mask', 'can_pickup', 'photo', 'photo_log'])
           && d.uid == me() && d.is_self == (id == me())
           && text(d.name, 3, 120) && text(d.relation, 1, 30) && d.whatsapp.matches('55[0-9]{11}')
           && d.cpf_mask.matches('[*]{3}[.][0-9]{3}[.][0-9]{3}-[*]{2}')
@@ -50,7 +65,7 @@ service cloud.firestore {
       allow get: if (verified() && id == me()) || owns() || isStaff();
       allow list: if owns();
       allow create: if verified() && valid();
-      allow update: if owns() && valid();
+      allow update: if owns() && valid() && photo_kept(id);
       allow delete: if owns();
       // CPF completo: só a própria família lê.
       match /private/dados {
@@ -63,7 +78,7 @@ service cloud.firestore {
     match /children/{id} {
       function valid() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['uid', 'name', 'birth', 'food', 'photo', 'room', 'consent_at', 'inside_at', 'last_scan'])
+        return d.keys().hasOnly(['uid', 'name', 'birth', 'food', 'photo', 'room', 'consent_at', 'inside_at', 'last_scan', 'photo_log'])
           && d.uid == me() && text(d.name, 3, 120) && d.birth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
           && text(d.food, 0, 200) && photo(d.photo, 300000);
       }
@@ -77,7 +92,7 @@ service cloud.firestore {
       }
       allow read: if owns() || isStaff();
       allow create: if verified() && valid() && !request.resource.data.keys().hasAny(['inside_at', 'last_scan']) && request.resource.data.room == null && request.resource.data.consent_at == request.time;
-      allow update: if (owns() && valid() && !changed().hasAny(['room', 'consent_at', 'inside_at', 'last_scan']))
+      allow update: if (owns() && valid() && photo_kept(id) && !changed().hasAny(['room', 'consent_at', 'inside_at', 'last_scan']))
         || (isStaff() && changed().hasOnly(['room'])
             && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))))
         || (isStaff() && scanned());
@@ -89,6 +104,20 @@ service cloud.firestore {
       }
     }
 
+    // Histórico das fotos trocadas: nasce na troca, ninguém altera, e só o administrador vê e apaga.
+    match /photos/{id} {
+      function valid() {
+        let d = request.resource.data;
+        let path = /databases/$(database)/documents/$(d.kind == 'crianca' ? 'children' : 'people')/$(d.owner_id);
+        let old = get(path).data; let new = getAfter(path).data;
+        return d.keys().hasOnly(['uid', 'kind', 'owner_id', 'name', 'photo', 'at']) && d.kind in ['crianca', 'pessoa']
+          && d.uid == me() && old.uid == me() && d.name == old.name && d.photo == old.photo && d.at == request.time
+          && new.photo_log == id && new.photo != old.photo;
+      }
+      allow create: if verified() && valid();
+      allow read, delete: if isAdmin();
+    }
+
     // O id é o código secreto dentro do QR Code. A equipe só abre um passe de cada vez, nunca a lista.
     match /passes/{id} {
       allow get: if owns() || isStaff();
@@ -98,8 +127,8 @@ service cloud.firestore {
         && request.resource.data.kind in ['entrada', 'retirada']
         && request.resource.data.uid == me() && request.resource.data.used_at == null && request.resource.data.used_by == null
         && request.resource.data.expires_at > request.time && request.resource.data.expires_at <= request.time + duration.value(1, 'd')
-        && child(request.resource.data.child_id).uid == me()
-        && person(request.resource.data.person_id).uid == me() && person(request.resource.data.person_id).can_pickup;
+        && child(request.resource.data.child_id).uid == me() && child(request.resource.data.child_id).photo != null
+        && person(request.resource.data.person_id).uid == me() && person(request.resource.data.person_id).can_pickup && person(request.resource.data.person_id).photo != null;
       // Uso único, dentro do prazo e sempre junto com o registro da entrada ou da retirada.
       allow update: if isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
         && resource.data.used_at == null && request.time < resource.data.expires_at

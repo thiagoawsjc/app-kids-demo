@@ -23,6 +23,7 @@ const ref = (...path) => fb.doc(db, ...path);
 const get = async (...path) => { const s = await fb.getDoc(ref(...path)); return s.exists() ? { id: s.id, ...s.data() } : null; };
 const list = async (name, ...where) => (await fb.getDocs(fb.query(fb.collection(db, name), ...where))).docs.map((d) => ({ id: d.id, ...d.data() }));
 const mine = (name) => list(name, fb.where('uid', '==', auth.currentUser.uid));
+const myEmail = () => auth.currentUser.email.toLowerCase();
 const newId = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_');
 const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
 const startOfDay = () => new Date(`${today()}T00:00:00-03:00`);
@@ -46,7 +47,7 @@ const settings = () => ({ ...brand, has_logo: true, has_banner: Boolean(brand.ba
 function show(title, body, extra = {}) {
   const self = me?.self && withPhoto(me.self);
   if (self) photos[self.id] = self.photo;
-  render({ settings: settings(), me: self, title, body, banner: brand.banner, image: (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]), ...extra });
+  render({ settings: settings(), me: self, role: me?.role, title, body, banner: brand.banner, image: (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]), ...extra });
 }
 const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
 const enter = (page, title, data = {}) => show(title, page({ google: config.google, ...data }), { login: true });
@@ -99,7 +100,7 @@ const pages = {
       children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), room: rooms.find((r) => r.id === c.room)?.name })),
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
-  async mydata() { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu'); },
+  async mydata(message) { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu', message); },
   async person(key) {
     if (key === 'novo') return () => personForm(undefined, key);
     const [p, secret] = await Promise.all([get('people', key), get('people', key, 'private', 'dados')]);
@@ -137,9 +138,18 @@ const pages = {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
     return () => show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room })), rooms: rooms.sort(byName) }));
   },
-  async settings(notice, message) {
-    const staff = await list('staff');
-    return () => show('Ajustes', v.settingsPage({ settings: settings(), notice, message, staff: staff.filter((m) => m.role !== 'admin').map((m) => ({ email: m.id })) }));
+  settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
+  async manage(notice, size) {
+    const max = Math.min(Number(size) || 20, 200);
+    const [staff, found] = await Promise.all([list('staff'), list('photos', fb.orderBy('at', 'desc'), fb.limit(max + 1))]);
+    const changes = remember(found.slice(0, max));
+    const owners = new Map(changes.map((h) => [h.owner_id, h.kind === 'crianca' ? 'children' : 'people']));
+    const now = new Map((await Promise.all([...owners].map(([id, name]) => get(name, id)))).filter(Boolean).map((x) => [x.id, x]));
+    remember([...now.values()]);
+    const mail = myEmail();
+    return () => show('Gerenciamento', v.managePage({ me: mail, notice, more: found.length > max && max < 200 && max + 20,
+      staff: staff.map((m) => ({ ...m, email: m.id })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)),
+      changes: changes.map((h) => ({ ...h, at: ms(h.at), now: now.has(h.owner_id) && withPhoto(now.get(h.owner_id)) })) }));
   },
 };
 
@@ -173,7 +183,7 @@ async function route(path, notice) {
   }
   if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
   if (!me) {
-    const [self, staff] = await Promise.all([get('people', user.uid), get('staff', user.email.toLowerCase())]);
+    const [self, staff] = await Promise.all([get('people', user.uid), get('staff', myEmail())]);
     me = { self, role: staff?.role };
   }
   if (a === 'equipe') {
@@ -181,9 +191,11 @@ async function route(path, notice) {
     if (b === 'ler') return pages.scan(c);
     if (b === 'criancas') return pages.rooms(notice);
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
+    if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice, c);
     return pages.staff(notice);
   }
   if (!me.self) return () => personForm(undefined, 'eu');
+  if (!isImage(me.self.photo)) return async () => (await pages.mydata('Coloque a sua foto para continuar.'))();
   if (a === 'meus-dados') return pages.mydata();
   if (a === 'responsaveis' && b) return pages.person(b);
   if (a === 'filhos' && b) return pages.child(b);
@@ -210,6 +222,15 @@ function go(path, notice) {
 }
 
 // ---- Gravações ----
+const chosen = async (f, old) => (await photo(f.photo)) || (isImage(f.photo_draft) && f.photo_draft) || old?.photo || null;
+const draft = (x, old) => ({ has_photo: isImage(x.photo || old?.photo), photo_draft: x.photo && x.photo !== old?.photo && x.photo });
+// Guarda a foto anterior no histórico, na mesma gravação que põe a nova.
+function keepPhoto(batch, kind, id, old, x) {
+  if (old?.photo_log) x.photo_log = old.photo_log;
+  if (!old?.photo || old.photo === x.photo) return;
+  x.photo_log = newId();
+  batch.set(ref('photos', x.photo_log), { uid: old.uid, kind, owner_id: id, name: old.name, photo: old.photo, at: fb.serverTimestamp() });
+}
 async function savePerson(f, key) {
   const uid = auth.currentUser.uid;
   const self = key === 'eu';
@@ -217,20 +238,22 @@ async function savePerson(f, key) {
   const p = { uid, is_self: self, name: cleanText(f.name), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), can_pickup: self || f.can_pickup === '1' };
   const old = self ? me.self : key !== 'novo' && await get('people', key);
   try {
+    p.photo = await chosen(f, old);
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
     if (!validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!p.photo) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
     p.cpf_mask = maskCpf(cpf);
-    p.photo = (await photo(f.photo)) || old?.photo || null;
     const id = self ? uid : old ? key : newId();
     const batch = fb.writeBatch(db);
+    keepPhoto(batch, 'pessoa', id, old, p);
     batch.set(ref('people', id), p);
     batch.set(ref('people', id, 'private', 'dados'), { cpf });
     await batch.commit();
     if (self) me.self = { id, ...p };
     go('/', 'Dados salvos.');
   } catch (e) {
-    personForm({ ...f, id: old?.id, has_photo: isImage(old?.photo), can_pickup: p.can_pickup }, key, explain(e));
+    personForm({ ...f, id: old?.id, ...draft(p, old), can_pickup: p.can_pickup }, key, explain(e));
   }
 }
 async function saveChild(f, key) {
@@ -238,21 +261,23 @@ async function saveChild(f, key) {
   const c = { name: cleanText(f.name), birth: f.birth, food: cleanText(f.food, 200) };
   const old = key !== 'novo' && await get('children', key);
   try {
+    c.photo = await chosen(f, old);
     if (c.name.length < 3) throw new Invalid('Digite o nome completo da criança.');
     if (!validBirth(c.birth)) throw new Invalid('Confira a data de nascimento. O cadastro é para menores de 18 anos.');
     if (!validCpf(secret.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!c.photo) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
     const others = (await mine('children')).filter((x) => x.id !== key);
     const used = await Promise.all(others.map((x) => get('children', x.id, 'private', 'dados')));
     if (used.some((x) => x?.cpf === secret.cpf)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
-    c.photo = (await photo(f.photo)) || old?.photo || null;
     const id = old ? key : newId();
     const batch = fb.writeBatch(db);
+    keepPhoto(batch, 'crianca', id, old, c);
     if (old) batch.update(ref('children', id), c);
     else batch.set(ref('children', id), { uid: auth.currentUser.uid, ...c, room: null, consent_at: fb.serverTimestamp() });
     batch.set(ref('children', id, 'private', 'dados'), secret);
     await batch.commit();
     go('/', 'Dados salvos.');
-  } catch (e) { childForm({ ...f, has_photo: isImage(old?.photo) }, key, explain(e)); }
+  } catch (e) { childForm({ ...f, ...draft(c, old) }, key, explain(e)); }
 }
 async function makePass(child_id, person_id, kind) {
   const old = (await mine('passes')).filter((x) => !x.used_at && x.child_id === child_id && x.person_id === person_id && x.kind === kind);
@@ -362,9 +387,13 @@ async function submit(path, f) {
     else if (b === 'membros') {
       const email = cleanEmail(f.email);
       if (!email) throw new Invalid('Confira o e-mail digitado.');
+      if (email === myEmail()) throw new Invalid('Você não pode mudar o seu próprio acesso.');
       if (c === 'excluir') await fb.deleteDoc(ref('staff', email));
-      else if (!await get('staff', email)) await fb.setDoc(ref('staff', email), { role: 'staff' });
-      go('/equipe/ajustes', c === 'excluir' ? 'Pessoa removida da equipe.' : 'Pessoa adicionada à equipe.');
+      else await fb.setDoc(ref('staff', email), { role: f.role === 'admin' ? 'admin' : 'staff', name: cleanText(f.name) });
+      go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'papel' ? 'Acesso alterado.' : 'Pessoa adicionada à equipe.');
+    } else if (b === 'fotos') {
+      await fb.deleteDoc(ref('photos', c));
+      go('/equipe/gerenciar', 'Foto antiga apagada.');
     } else if (b === 'ajustes') await saveSettings(f);
   } catch (e) {
     const main = root.querySelector('main');

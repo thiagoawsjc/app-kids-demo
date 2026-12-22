@@ -39,3 +39,5 @@ button.google{background:#fff;border:2px solid var(--line);gap:12px}.ou{text-ali
 #instalar{padding:4px 16px}#instalar p{padding-bottom:10px}body:has(.status) #instalar{display:none}
 #instalar button{background:var(--sun);color:var(--navy);text-decoration:none;border-radius:14px;margin:4px 0 4px 12px;padding:4px 18px}
 .status.entry{background:var(--navy);color:#fff}.in{color:#1f7a34;font-weight:700}
+.me span{display:grid;line-height:1.15;justify-items:start}.badge{font-size:13px;font-weight:800;line-height:1.3;border-radius:10px;padding:1px 9px;background:var(--sky);flex:none}.badge.staff{background:var(--blue)}.badge.admin{background:var(--sun)}
+figure{margin:0;text-align:center;font-weight:700}.mail{overflow-wrap:anywhere}
