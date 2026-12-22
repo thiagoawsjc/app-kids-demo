@@ -1,0 +1,125 @@
+import test, { before } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fb from '../src-firebase.js';
+
+fb.setLogLevel('silent');
+const project = 'demo-kids';
+const owner = { authorization: 'Bearer owner', 'content-type': 'application/json' };
+const post = (url, body, method = 'POST') => fetch(url, { method, headers: owner, body: JSON.stringify(body) }).then(async (r) => { assert.ok(r.ok, await r.text()); });
+const seed = (path, fields) => post(`http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/${path}`, { fields }, 'PATCH');
+
+async function user(email, verified = true) {
+  const app = fb.initializeApp({ projectId: project, apiKey: 'x' }, email);
+  const auth = fb.getAuth(app);
+  fb.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  const db = fb.getFirestore(app);
+  fb.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  const { user: u } = await fb.createUserWithEmailAndPassword(auth, email, 'senha-segura');
+  if (verified) {
+    await post(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${project}/accounts:update`, { localId: u.uid, emailVerified: true });
+    await u.getIdToken(true);
+  }
+  return { uid: u.uid, db, d: (...p) => fb.doc(db, ...p), c: (p) => fb.collection(db, p) };
+}
+const no = (promise) => assert.rejects(promise, { code: 'permission-denied' });
+const person = (uid, more) => ({ uid, is_self: true, name: 'Ana Lima', relation: 'Mãe', whatsapp: '5511955512345', cpf_mask: '***.447.777-**', can_pickup: true, photo: null, ...more });
+const child = (uid, more) => ({ uid, name: 'Davi Lima', birth: '2020-01-02', food: '', photo: null, room: null, consent_at: fb.serverTimestamp(), ...more });
+const later = (ms) => fb.Timestamp.fromMillis(Date.now() + ms);
+const pass = (uid, more) => ({ uid, child_id: 'davi', person_id: uid, expires_at: later(3600e3), used_at: null, used_by: null, ...more });
+const token = (n) => `token-bem-comprido-${n}`;
+function confirm(u, id, uid, more = {}, { log = true } = {}) {
+  const b = fb.writeBatch(u.db);
+  b.update(u.d('passes', id), { used_at: fb.serverTimestamp(), used_by: u.uid });
+  if (log) b.set(u.d('pickups', id), { uid, child_id: 'davi', child: 'Davi Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: u.uid, ...more });
+  return b.commit();
+}
+let ana, bia, staff, admin, fake;
+
+before(async () => {
+  [ana, bia, staff, admin, fake] = await Promise.all([user('ana@x.com'), user('bia@x.com'), user('equipe@x.com'), user('admin@x.com'), user('falso@x.com', false)]);
+  await seed('staff/admin@x.com', { role: { stringValue: 'admin' } });
+  await seed('staff/falso@x.com', { role: { stringValue: 'admin' } });
+  await fb.setDoc(admin.d('staff', 'equipe@x.com'), { role: 'staff' });
+  await fb.setDoc(admin.d('rooms', 'azul'), { name: 'Azul' });
+  const b = fb.writeBatch(ana.db);
+  b.set(ana.d('people', ana.uid), person(ana.uid));
+  b.set(ana.d('people', ana.uid, 'private', 'dados'), { cpf: '11144477735' });
+  b.set(ana.d('children', 'davi'), child(ana.uid));
+  b.set(ana.d('children', 'davi', 'private', 'dados'), { cpf: '52998224725', rg: '' });
+  await b.commit();
+});
+
+test('sem e-mail confirmado não grava nem lê, mesmo que o e-mail esteja na equipe', async () => {
+  await no(fb.setDoc(fake.d('people', fake.uid), person(fake.uid)));
+  await no(fb.getDocs(fake.c('children')));
+  await no(fb.getDoc(fake.d('staff', 'falso@x.com')));
+});
+test('no primeiro acesso a pessoa pergunta pela própria ficha', async () => {
+  assert.equal((await fb.getDoc(bia.d('people', bia.uid))).exists(), false);
+  assert.equal((await fb.getDoc(bia.d('staff', 'bia@x.com'))).exists(), false);
+});
+test('uma família não vê nem muda a outra', async () => {
+  await no(fb.getDocs(bia.c('children')));
+  await no(fb.getDoc(bia.d('children', 'davi')));
+  await no(fb.getDoc(bia.d('people', ana.uid)));
+  await no(fb.getDoc(bia.d('children', 'davi', 'private', 'dados')));
+  await no(fb.setDoc(bia.d('children', 'davi', 'private', 'dados'), { cpf: '52998224725', rg: '' }));
+  await no(fb.setDoc(bia.d('children', 'davi'), child(bia.uid)));
+  await no(fb.deleteDoc(bia.d('children', 'davi')));
+  await no(fb.setDoc(bia.d('people', 'x'), person(ana.uid, { is_self: false })));
+  assert.equal((await fb.getDocs(fb.query(ana.c('children'), fb.where('uid', '==', ana.uid)))).size, 1);
+});
+test('equipe vê crianças, nunca CPF completo, e só muda a sala', async () => {
+  assert.ok((await fb.getDocs(staff.c('children'))).size >= 1);
+  await no(fb.getDoc(staff.d('children', 'davi', 'private', 'dados')));
+  await no(fb.getDoc(staff.d('people', ana.uid, 'private', 'dados')));
+  await no(fb.getDocs(staff.c('people')));
+  await no(fb.updateDoc(staff.d('children', 'davi'), { name: 'Outro nome' }));
+  await no(fb.updateDoc(staff.d('children', 'davi'), { room: 'nao-existe' }));
+  await fb.updateDoc(staff.d('children', 'davi'), { room: 'azul' });
+  await no(fb.updateDoc(ana.d('children', 'davi'), { room: null }));
+  await fb.updateDoc(ana.d('children', 'davi'), { food: 'Leite' });
+});
+test('só administrador mexe na equipe, nas salas e nos ajustes', async () => {
+  for (const u of [ana, staff]) {
+    await no(fb.setDoc(u.d('staff', 'novo@x.com'), { role: 'staff' }));
+    await no(fb.setDoc(u.d('rooms', 'nova'), { name: 'Nova' }));
+    await no(fb.setDoc(u.d('config', 'church'), { church_name: 'Invasão' }));
+    await no(fb.getDocs(u.c('staff')));
+  }
+  await no(fb.setDoc(admin.d('staff', 'novo@x.com'), { role: 'admin' }));
+  await no(fb.deleteDoc(admin.d('staff', 'admin@x.com')));
+  await fb.setDoc(admin.d('config', 'church'), { church_name: 'Kids', version: 1 });
+});
+test('QR Code: só para a própria criança e pessoa autorizada, por no máximo um dia', async () => {
+  await no(fb.setDoc(bia.d('passes', token('b')), pass(bia.uid, { person_id: ana.uid })));
+  await no(fb.setDoc(ana.d('passes', 'curto'), pass(ana.uid)));
+  await no(fb.setDoc(ana.d('passes', token('longo')), pass(ana.uid, { expires_at: later(48 * 3600e3) })));
+  await fb.setDoc(ana.d('people', 'tio'), person(ana.uid, { is_self: false, can_pickup: false }));
+  await no(fb.setDoc(ana.d('passes', token('tio')), pass(ana.uid, { person_id: 'tio' })));
+  await fb.setDoc(ana.d('passes', token('ok')), pass(ana.uid));
+  await no(fb.getDoc(bia.d('passes', token('ok'))));
+  await no(fb.getDocs(staff.c('passes')));
+});
+test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apaga no dia', async () => {
+  const id = token('uso');
+  await fb.setDoc(ana.d('passes', id), pass(ana.uid));
+  await no(confirm(ana, id, ana.uid));
+  await no(confirm(bia, id, ana.uid));
+  await no(confirm(staff, id, ana.uid, {}, { log: false }));
+  await no(confirm(staff, id, ana.uid, { person_name: 'Outra pessoa' }));
+  await confirm(staff, id, ana.uid);
+  await no(confirm(staff, id, ana.uid));
+  await no(fb.deleteDoc(ana.d('pickups', id)));
+  await no(fb.deleteDoc(staff.d('pickups', id)));
+  await no(fb.getDocs(bia.c('pickups')));
+});
+test('pessoa que perdeu a autorização e QR Code vencido não liberam a criança', async () => {
+  await fb.setDoc(ana.d('people', 'avo'), person(ana.uid, { is_self: false, name: 'Rui Lima', relation: 'Avô' }));
+  await fb.setDoc(ana.d('passes', token('avo')), pass(ana.uid, { person_id: 'avo' }));
+  await fb.updateDoc(ana.d('people', 'avo'), { can_pickup: false });
+  await no(confirm(staff, token('avo'), ana.uid, { person_name: 'Rui Lima', relation: 'Avô' }));
+  await fb.setDoc(ana.d('passes', token('vence')), pass(ana.uid, { expires_at: later(1500) }));
+  await new Promise((r) => { setTimeout(r, 2000); });
+  await no(confirm(staff, token('vence'), ana.uid));
+});

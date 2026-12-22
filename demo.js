@@ -1,10 +1,10 @@
 // Versão de demonstração: as mesmas telas do app, com os dados guardados só neste navegador.
 import { html } from './html.js';
 import * as v from './views.js';
+import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 const KEY = 'app-kids-demo-1';
-const root = document.getElementById('app');
 const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], settings: { church_name: 'Ministério infantil', version: 1 } });
 let db = empty();
 try { db = JSON.parse(localStorage.getItem(KEY)) || db; } catch { /* sem armazenamento: vale enquanto a página estiver aberta */ }
@@ -12,7 +12,6 @@ let login = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* idem */ } };
 const id = () => Math.random().toString(36).slice(2, 12);
 const find = (list, key) => list.find((x) => x.id === key);
-class Invalid extends Error {}
 
 const self = () => db.people.find((p) => p.is_self);
 const room = (c) => find(db.rooms, c.room_id)?.name;
@@ -21,41 +20,10 @@ const settings = () => ({ ...db.settings, has_logo: Boolean(db.settings.logo), h
 
 function show(title, body, extra = {}) {
   const me = db.user && self();
-  const page = new DOMParser().parseFromString(v.layout({ settings: settings(), user: me ? { self: withPhoto(me) } : null, title, body, ...extra }), 'text/html');
-  for (const img of page.querySelectorAll('img')) {
-    const [, area, kind, key] = img.getAttribute('src').split(/[/?]/);
-    img.src = area === 'marca' ? db.settings.logo : area === 'passe' ? qr(kind) : find(kind === 'crianca' ? db.children : db.people, key).photo;
-  }
-  const banner = page.querySelector('.banner');
-  if (banner) banner.style.backgroundImage = `url("${db.settings.banner || 'cena.svg'}")`;
-  document.body.className = page.body.className;
-  root.replaceChildren(...page.body.children);
-  scrollTo(0, 0);
-}
-function qr(passId) {
-  const code = window.qrcode(0, 'M');
-  code.addData(`APPKIDS-DEMO:${passId}`);
-  code.make();
-  return code.createDataURL(8, 24);
+  render({ settings: settings(), me: me && withPhoto(me), title, body, banner: db.settings.banner, ...extra,
+    image: (area, kind, key) => (area === 'marca' ? db.settings.logo : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'crianca' ? db.children : db.people, key).photo) });
 }
 const note = (text) => html`<p class="msg">${text}</p>`;
-
-async function photo(file, width = 500, height = width) {
-  if (!file?.size) return null;
-  let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { throw new Invalid('Não conseguimos abrir a imagem. Envie uma foto JPG ou PNG.'); }
-  const crop = width === height;
-  const scale = (crop ? Math.max : Math.min)(width / bitmap.width, height / bitmap.height);
-  const canvas = document.createElement('canvas');
-  canvas.width = crop ? width : bitmap.width * scale;
-  canvas.height = crop ? height : bitmap.height * scale;
-  const [w, h] = [bitmap.width * scale, bitmap.height * scale];
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-  return canvas.toDataURL('image/jpeg', 0.82);
-}
 
 const showLogin = (message, email) => {
   show('Entrar', html`${v.loginPage({ message, email })}`, { login: true });
@@ -197,7 +165,7 @@ async function submit(path, f) {
   } else if (b === 'ajustes') {
     try {
       const s = db.settings;
-      const [logo, banner] = [await photo(f.logo, 300, 299), await photo(f.banner, 1200, 700)];
+      const [logo, banner] = [await photo(f.logo, { width: 300, crop: false }), await photo(f.banner, { width: 1200, height: 700, crop: false, max: 700000 })];
       Object.assign(s, { church_name: cleanText(f.church_name, 60) || s.church_name, logo: logo || s.logo, banner: banner || (f.remove_banner ? null : s.banner) });
     } catch (e) { if (!(e instanceof Invalid)) throw e; return pages.settings(e.message); }
     save(); return pages.settings(null, 'Ajustes salvos.');
@@ -205,19 +173,6 @@ async function submit(path, f) {
   save(); pages.home();
 }
 
-root.addEventListener('click', (e) => {
-  const link = e.target.closest('a[href^="/"]');
-  if (link) { e.preventDefault(); go(link.getAttribute('href')); }
-});
-root.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const form = e.target;
-  if (form.dataset.confirm) {
-    form.querySelector('button').textContent = 'Toque de novo para confirmar';
-    delete form.dataset.confirm;
-    return;
-  }
-  submit(form.getAttribute('action'), Object.fromEntries(new FormData(form)));
-});
+listen(go, submit);
 document.getElementById('limpar').addEventListener('click', () => { db = empty(); save(); pages.home(); });
 pages.home();

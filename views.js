@@ -47,6 +47,7 @@ export const personPage = ({ person: p = {}, self, message, action, id }) => htm
 ${photoField(p, 'Foto do rosto')}
 ${!self && html`<label class="check"><input type="checkbox" name="can_pickup" value="1" ${p.can_pickup === false ? '' : html`checked`}><span>Pode retirar meus filhos</span></label>`}
 <button>Salvar</button></form>
+${self && !id && html`<form method="post" action="/sair"><button class="link">Sair</button></form>`}
 ${id && !self && html`<form method="post" action="/responsaveis/${id}/excluir" data-confirm="Excluir este responsável?"><button class="link bad">Excluir responsável</button></form>`}
 ${self && id && html`<div class="row wrap"><form method="post" action="/sair"><button class="link">Sair</button></form><form method="post" action="/conta/excluir" data-confirm="Excluir sua conta, seus filhos e todas as fotos? Não dá para desfazer."><button class="link bad">Excluir minha conta</button></form></div>`}</main>`;
 
@@ -96,12 +97,12 @@ export const resultPage = ({ pass: p, problem, last }) => problem
   : html`<div class="status">Retirada autorizada</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 ${last && html`<p class="msg err" role="alert">Atenção: esta criança já foi retirada hoje às ${time(last.at)} por ${last.person_name}.</p>`}
 <div class="facts"><div>Sala<strong>${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${foodNote(p.food)}
-<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>Quem vai retirar<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${maskCpf(p.cpf)}</span></div></div>
+<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>Quem vai retirar<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
 ${!p.person_photo && html`<p class="msg warn">Sem foto deste responsável. Confira um documento.</p>`}
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">Confirmar retirada</button></form><a href="/equipe">Cancelar</a></main>`;
 
-export const childrenPage = ({ admin, children, rooms }) => html`<main>${staffNav(admin)}<h1>Crianças e salas</h1>
-<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>
+export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Crianças e salas</h1>
+${admin && html`<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>`}
 ${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p></div></div>${foodNote(c.food)}
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room"><option value="">A definir</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label><button class="alt">Salvar sala</button></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;

@@ -1,3 +1,12 @@
-# App Kids: demonstração
+# App Kids
 
-Demonstração do app de cadastro e retirada de crianças por QR Code. Os dados ficam só no navegador de quem abre. Use dados fictícios.
+Cadastro das crianças do ministério infantil e retirada por QR Code. Site estático (GitHub Pages) com login e banco de dados do Firebase, no plano grátis.
+
+- `config.js`: dados do projeto no Firebase. Com `null`, o site abre a demonstração, que guarda tudo só no aparelho.
+- `firestore.rules`: quem pode ver e mudar cada dado. Ao alterar, publique também em Firestore > Regras.
+- `nuvem.js`: app com login. `demo.js`: demonstração. `views.js` e `views-nuvem.js`: telas.
+- `firebase.js`: gerado por `npm run firebase`. `jsqr.js` (jsQR 1.4.0) e `qrcode.js` (qrcode-generator 1.4.4) são bibliotecas prontas.
+
+Primeiro administrador: em Firestore > Dados, crie na coleção `staff` um documento com o e-mail da pessoa (minúsculas) como ID e o campo `role` igual a `admin`. Os outros membros são adicionados em Ajustes da igreja.
+
+Testes das regras: `npm install` e `npm test` (precisa de Java 25).

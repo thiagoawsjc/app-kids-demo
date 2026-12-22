@@ -1,0 +1,366 @@
+// App com login e dados compartilhados no Firebase. Quem pode ver e mudar o quê está em firestore.rules.
+import * as fb from './firebase.js';
+import config from './config.js';
+import { html } from './html.js';
+import * as v from './views.js';
+import * as n from './views-nuvem.js';
+import { scan } from './leitor.js';
+import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
+import { cleanEmail, cleanText, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
+
+fb.setLogLevel('error');
+const app = fb.initializeApp(config);
+const auth = fb.getAuth(app);
+const db = fb.getFirestore(app);
+auth.languageCode = 'pt-BR';
+if (config.emulator) {
+  fb.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  fb.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+}
+
+const site = `${location.origin}${location.pathname}`;
+const ref = (...path) => fb.doc(db, ...path);
+const get = async (...path) => { const s = await fb.getDoc(ref(...path)); return s.exists() ? { id: s.id, ...s.data() } : null; };
+const list = async (name, ...where) => (await fb.getDocs(fb.query(fb.collection(db, name), ...where))).docs.map((d) => ({ id: d.id, ...d.data() }));
+const mine = (name) => list(name, fb.where('uid', '==', auth.currentUser.uid));
+const newId = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_');
+const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+const startOfDay = () => new Date(`${today()}T00:00:00-03:00`);
+const endOfDay = () => new Date(`${today()}T23:59:59-03:00`);
+const isImage = (s) => /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s || '');
+const withPhoto = (x) => ({ ...x, has_photo: isImage(x.photo) });
+
+let brand = { church_name: 'Ministério infantil', version: 1 };
+let me = null; // { self, role }
+let photos = {};
+let flash = null;
+let turn = 0;
+
+async function loadBrand() {
+  const [church, logo, banner] = await Promise.all(['church', 'logo', 'banner'].map((k) => get('config', k)));
+  brand = { ...brand, ...church, logo: isImage(logo?.data) && logo.data, banner: isImage(banner?.data) && banner.data };
+}
+const settings = () => ({ ...brand, has_logo: Boolean(brand.logo), has_banner: Boolean(brand.banner) });
+function show(title, body, extra = {}) {
+  const self = me?.self && withPhoto(me.self);
+  if (self) photos[self.id] = self.photo;
+  render({ settings: settings(), me: self, title, body, banner: brand.banner, image: (area, kind, key) => (area === 'marca' ? brand.logo : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]), ...extra });
+}
+const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
+const enter = (page, title, data = {}) => show(title, page(data), { login: true });
+const problem = (title, text) => show(title, v.messagePage({ title, text }));
+
+const MESSAGES = {
+  'auth/invalid-credential': 'E-mail ou senha incorretos.',
+  'auth/wrong-password': 'E-mail ou senha incorretos.',
+  'auth/user-not-found': 'E-mail ou senha incorretos.',
+  'auth/email-already-in-use': 'Este e-mail já tem conta. Volte e entre, ou troque a senha.',
+  'auth/weak-password': 'Escolha uma senha mais forte.',
+  'auth/password-does-not-meet-requirements': 'Escolha uma senha mais forte.',
+  'auth/user-disabled': 'Esta conta foi bloqueada. Fale com a equipe da igreja.',
+  'auth/too-many-requests': 'Muitas tentativas. Espere alguns minutos e tente de novo.',
+  'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Abra este site no Chrome ou no Safari.',
+  'auth/popup-closed-by-user': 'A janela do Google foi fechada antes de terminar.',
+  'auth/cancelled-popup-request': 'A janela do Google foi fechada antes de terminar.',
+  'auth/network-request-failed': 'Sem conexão. Confira a internet e tente de novo.',
+  unavailable: 'Sem conexão. Confira a internet e tente de novo.',
+  unknown: 'Sem conexão. Confira a internet e tente de novo.',
+  'permission-denied': 'Você não tem permissão para fazer isso.',
+  'resource-exhausted': 'O app atingiu o limite gratuito de hoje. Tente amanhã ou fale com a equipe.',
+};
+const explain = (e) => {
+  if (e instanceof Invalid) return e.message;
+  if (!MESSAGES[e.code]) console.error(e.code || e);
+  return MESSAGES[e.code] || 'Algo deu errado. Tente de novo.';
+};
+
+// ---- Telas ----
+const editable = (p, secret) => p && withPhoto({ ...p, ...secret, id: p.id, cpf: v.fields.cpf(secret?.cpf || ''), ...(p.whatsapp && { whatsapp: v.fields.whatsapp(p.whatsapp) }) });
+const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
+const childForm = (c, key, message) => show('Criança', v.childPage({ child: c, id: key === 'novo' ? undefined : key, message, action: `/filhos/${key}` }));
+
+async function passInfo(token) {
+  const pass = /^[\w-]{20,}$/.test(token || '') && await get('passes', token);
+  if (!pass) return null;
+  const [c, p, rooms] = await Promise.all([get('children', pass.child_id), get('people', pass.person_id), list('rooms')]);
+  if (!c || !p) return null;
+  photos[c.id] = c.photo; photos[p.id] = p.photo;
+  return { ...pass, child: c.name, birth: c.birth, food: c.food, room: rooms.find((r) => r.id === c.room)?.name, child_photo: isImage(c.photo), has_photo: isImage(c.photo),
+    person_photo: isImage(p.photo), person: p.name, relation: p.relation, cpf_mask: p.cpf_mask, can_pickup: p.can_pickup, in_time: pass.expires_at.toMillis() > Date.now() };
+}
+const pickupsToday = async () => (await list('pickups', fb.where('at', '>=', startOfDay()))).map((k) => ({ ...k, at: k.at.toMillis() })).sort((a, b) => b.at - a.at);
+
+const pages = {
+  async home(notice) {
+    const [children, people, rooms] = await Promise.all([mine('children'), mine('people'), list('rooms')]);
+    return () => show('Início', v.homePage({ user: { self: me.self }, notice, isStaff: Boolean(me.role),
+      children: remember(children).sort(byName).map((c) => ({ ...c, room: rooms.find((r) => r.id === c.room)?.name })),
+      people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
+  },
+  async mydata() { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu'); },
+  async person(key) {
+    if (key === 'novo') return () => personForm(undefined, key);
+    const [p, secret] = await Promise.all([get('people', key), get('people', key, 'private', 'dados')]);
+    return () => personForm(editable(p, secret), key);
+  },
+  async child(key) {
+    if (key === 'novo') return () => childForm(undefined, key);
+    const [c, secret] = await Promise.all([get('children', key), get('children', key, 'private', 'dados')]);
+    return () => childForm(editable(c, secret), key);
+  },
+  async pass(token) {
+    const p = await passInfo(token);
+    if (!p) return () => problem('QR Code não encontrado', 'Volte ao início e gere outro.');
+    return () => {
+      show('Retirada', v.passPage({ pass: { ...p, active: p.in_time && !p.used_at && p.can_pickup } }));
+      root.querySelector('#enviar')?.addEventListener('click', (e) => share(root.querySelector('.qr').src, e.target.dataset.text));
+    };
+  },
+  async staff(notice) {
+    const pickups = await pickupsToday();
+    return () => {
+      show('Equipe', v.scanPage({ admin: me.role === 'admin', notice, pickups }));
+      root.querySelector('#abrir').addEventListener('click', () => scan((token) => go(`/equipe/ler/${token}`)));
+    };
+  },
+  async scan(token) {
+    const [p, pickups] = await Promise.all([passInfo(token), pickupsToday()]);
+    const bad = !p ? 'QR Code inválido ou cancelado' : p.used_at ? 'QR Code já usado' : !p.in_time ? 'QR Code vencido' : !p.can_pickup ? 'Pessoa sem autorização para retirar' : null;
+    return () => show('Conferir retirada', v.resultPage({ pass: p, problem: bad, last: p && pickups.find((k) => k.child_id === p.child_id) }), { bare: true });
+  },
+  async rooms(notice) {
+    const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
+    return () => show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room })), rooms: rooms.sort(byName) }));
+  },
+  async settings(notice, message) {
+    const staff = await list('staff');
+    return () => show('Ajustes', v.settingsPage({ settings: settings(), notice, message, staff: staff.filter((m) => m.role !== 'admin').map((m) => ({ email: m.id })) }));
+  },
+};
+
+async function share(src, text) {
+  const file = new File([Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0))], 'retirada.gif', { type: 'image/gif' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], text }); } catch { /* a pessoa cancelou */ }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = src; a.download = file.name; a.click();
+}
+
+async function route(path, notice) {
+  const [, a = '', b, c] = path.split('/');
+  const user = auth.currentUser;
+  if (!user) {
+    const page = { criar: [n.createPage, 'Criar conta'], senha: [n.resetPage, 'Trocar a senha'] }[a] || [n.enterPage, 'Entrar'];
+    return () => enter(...page, { message: notice, ok: true });
+  }
+  if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
+  if (!me) {
+    const [self, staff] = await Promise.all([get('people', user.uid), get('staff', user.email.toLowerCase())]);
+    me = { self, role: staff?.role };
+  }
+  if (a === 'equipe') {
+    if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
+    if (b === 'ler') return pages.scan(c);
+    if (b === 'criancas') return pages.rooms(notice);
+    if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
+    return pages.staff(notice);
+  }
+  if (!me.self) return () => personForm(undefined, 'eu');
+  if (a === 'meus-dados') return pages.mydata();
+  if (a === 'responsaveis' && b) return pages.person(b);
+  if (a === 'filhos' && b) return pages.child(b);
+  if (a === 'passe') return pages.pass(b);
+  return pages.home(notice);
+}
+async function open() {
+  const mark = ++turn;
+  const notice = flash; flash = null;
+  const path = location.hash.slice(1) || '/';
+  try {
+    photos = {};
+    const draw = await route(path, notice);
+    if (mark === turn) draw();
+  } catch (e) {
+    if (mark === turn) problem('Não deu certo', explain(e));
+  }
+}
+function go(path, notice) {
+  flash = notice || null;
+  if (location.hash === `#${path}`) return open();
+  location.hash = path;
+  return null;
+}
+
+// ---- Gravações ----
+async function savePerson(f, key) {
+  const uid = auth.currentUser.uid;
+  const self = key === 'eu';
+  const cpf = digits(f.cpf);
+  const p = { uid, is_self: self, name: cleanText(f.name), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), can_pickup: self || f.can_pickup === '1' };
+  const old = self ? me.self : key !== 'novo' && await get('people', key);
+  try {
+    if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
+    if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
+    if (!validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    p.cpf_mask = maskCpf(cpf);
+    p.photo = (await photo(f.photo)) || old?.photo || null;
+    const id = self ? uid : old ? key : newId();
+    const batch = fb.writeBatch(db);
+    batch.set(ref('people', id), p);
+    batch.set(ref('people', id, 'private', 'dados'), { cpf });
+    await batch.commit();
+    if (self) me.self = { id, ...p };
+    go('/', 'Dados salvos.');
+  } catch (e) {
+    personForm({ ...f, id: old?.id, has_photo: isImage(old?.photo), can_pickup: p.can_pickup }, key, explain(e));
+  }
+}
+async function saveChild(f, key) {
+  const secret = { cpf: digits(f.cpf), rg: cleanText(f.rg, 20) };
+  const c = { name: cleanText(f.name), birth: f.birth, food: cleanText(f.food, 200) };
+  const old = key !== 'novo' && await get('children', key);
+  try {
+    if (c.name.length < 3) throw new Invalid('Digite o nome completo da criança.');
+    if (!validBirth(c.birth)) throw new Invalid('Confira a data de nascimento. O cadastro é para menores de 18 anos.');
+    if (!validCpf(secret.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    const others = (await mine('children')).filter((x) => x.id !== key);
+    const used = await Promise.all(others.map((x) => get('children', x.id, 'private', 'dados')));
+    if (used.some((x) => x?.cpf === secret.cpf)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
+    c.photo = (await photo(f.photo)) || old?.photo || null;
+    const id = old ? key : newId();
+    const batch = fb.writeBatch(db);
+    if (old) batch.update(ref('children', id), c);
+    else batch.set(ref('children', id), { uid: auth.currentUser.uid, ...c, room: null, consent_at: fb.serverTimestamp() });
+    batch.set(ref('children', id, 'private', 'dados'), secret);
+    await batch.commit();
+    go('/', 'Dados salvos.');
+  } catch (e) { childForm({ ...f, has_photo: isImage(old?.photo) }, key, explain(e)); }
+}
+async function makePass(child_id, person_id) {
+  const old = (await mine('passes')).filter((x) => !x.used_at && x.child_id === child_id && x.person_id === person_id);
+  await Promise.all(old.map((x) => fb.deleteDoc(ref('passes', x.id))));
+  const token = newId();
+  await fb.setDoc(ref('passes', token), { uid: auth.currentUser.uid, child_id, person_id, expires_at: fb.Timestamp.fromDate(endOfDay()), used_at: null, used_by: null });
+  go(`/passe/${token}`);
+}
+async function confirmPickup(token) {
+  const p = await passInfo(token);
+  if (!p || p.used_at || !p.in_time || !p.can_pickup) return open();
+  const by = auth.currentUser.uid;
+  const batch = fb.writeBatch(db);
+  batch.update(ref('passes', token), { used_at: fb.serverTimestamp(), used_by: by });
+  batch.set(ref('pickups', token), { uid: p.uid, child_id: p.child_id, child: p.child, person_name: p.person, relation: p.relation, at: fb.serverTimestamp(), by });
+  try { await batch.commit(); } catch (e) {
+    if (e.code === 'permission-denied') return open(); // outra pessoa da equipe confirmou antes: a tela mostra o motivo
+    throw e;
+  }
+  return go('/equipe', `Retirada confirmada: ${p.child} com ${p.person}.`);
+}
+// Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
+async function erase(name, id) {
+  await fb.deleteDoc(ref(name, id, 'private', 'dados'));
+  await fb.deleteDoc(ref(name, id));
+}
+async function eraseHistory(match = () => true) {
+  const [passes, pickups] = await Promise.all([mine('passes'), mine('pickups')]);
+  const gone = pickups.filter(match);
+  if (gone.some((k) => Date.now() - k.at.toMillis() < 864e5 + 6e4)) throw new Invalid('Houve uma retirada nas últimas 24 horas. Por segurança, só dá para excluir depois desse prazo.');
+  await Promise.all([...passes.filter(match).map((x) => fb.deleteDoc(ref('passes', x.id))), ...gone.map((x) => fb.deleteDoc(ref('pickups', x.id)))]);
+}
+async function deleteAccount() {
+  const user = auth.currentUser;
+  if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 240000) throw new Invalid('Por segurança, saia, entre de novo e exclua a conta em seguida.');
+  await eraseHistory();
+  const [children, people] = await Promise.all([mine('children'), mine('people')]);
+  await Promise.all([...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
+  await fb.deleteUser(user);
+  go('/entrar', 'Sua conta e os dados foram excluídos.');
+}
+async function saveSettings(f) {
+  const [logo, banner] = [await photo(f.logo, { width: 300, crop: false, max: 300000 }), await photo(f.banner, { width: 1200, height: 700, crop: false, max: 700000 })];
+  const jobs = [fb.setDoc(ref('config', 'church'), { church_name: cleanText(f.church_name, 60) || brand.church_name, version: brand.version + 1 })];
+  if (logo) jobs.push(fb.setDoc(ref('config', 'logo'), { data: logo }));
+  if (banner) jobs.push(fb.setDoc(ref('config', 'banner'), { data: banner }));
+  else if (f.remove_banner) jobs.push(fb.deleteDoc(ref('config', 'banner')));
+  await Promise.all(jobs);
+  await loadBrand();
+  go('/equipe/ajustes', 'Ajustes salvos.');
+}
+
+const sendLink = (user) => fb.sendEmailVerification(user, { url: site });
+async function checkVerified() {
+  await auth.currentUser.reload();
+  if (!auth.currentUser.emailVerified) return false;
+  await auth.currentUser.getIdToken(true);
+  open();
+  return true;
+}
+async function access(path, f) {
+  const email = cleanEmail(f.email);
+  const page = { '/criar': [n.createPage, 'Criar conta'], '/senha': [n.resetPage, 'Trocar a senha'] }[path] || [n.enterPage, 'Entrar'];
+  try {
+    if (path === '/google') return await fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+    if (!email) throw new Invalid('Confira o e-mail digitado.');
+    if (path === '/senha') {
+      try { await fb.sendPasswordResetEmail(auth, email, { url: site }); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
+      return go('/entrar', 'Se este e-mail tiver conta, o link para trocar a senha chega em alguns minutos.');
+    }
+    if (path === '/entrar') return await fb.signInWithEmailAndPassword(auth, email, f.password);
+    if (f.password.length < 8) throw new Invalid('A senha precisa ter 8 letras ou números, ou mais.');
+    const { user } = await fb.createUserWithEmailAndPassword(auth, email, f.password);
+    try { await sendLink(user); } catch (e) { enter(n.verifyPage, 'Confirme seu e-mail', { email, message: `Não conseguimos enviar o link agora. ${explain(e)}` }); }
+  } catch (e) { enter(...page, { message: explain(e), email: f.email }); }
+  return null;
+}
+
+async function submit(path, f) {
+  const [, a, b, c] = path.split('/');
+  try {
+    if (['/google', '/entrar', '/criar', '/senha'].includes(path)) await access(path, f);
+    else if (path === '/sair') await fb.signOut(auth);
+    else if (path === '/confirmado') {
+      if (!await checkVerified()) enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message: 'Ainda não recebemos a confirmação. Toque no link que está no e-mail.' });
+    } else if (path === '/reenviar') {
+      let message = 'Link enviado de novo.'; let ok = true;
+      try { await sendLink(auth.currentUser); } catch (e) { message = explain(e); ok = false; }
+      enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message, ok });
+    } else if (path === '/conta/excluir') await deleteAccount();
+    else if (a === 'meus-dados') await savePerson(f, 'eu');
+    else if (a === 'responsaveis' && c === 'excluir') {
+      const passes = (await mine('passes')).filter((x) => x.person_id === b && !x.used_at);
+      await Promise.all(passes.map((x) => fb.deleteDoc(ref('passes', x.id))));
+      await erase('people', b); go('/', 'Responsável excluído.');
+    } else if (a === 'responsaveis') await savePerson(f, b);
+    else if (a === 'filhos' && c === 'qr') await makePass(b, f.person);
+    else if (a === 'filhos' && c === 'excluir') { await eraseHistory((x) => x.child_id === b); await erase('children', b); go('/', 'Cadastro da criança excluído.'); }
+    else if (a === 'filhos') await saveChild(f, b);
+    else if (b === 'confirmar') await confirmPickup(c);
+    else if (b === 'salas') {
+      const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
+      if (name && !(await list('rooms')).some((r) => r.name.toLowerCase() === name.toLowerCase())) await fb.setDoc(ref('rooms', newId()), { name });
+      go('/equipe/criancas');
+    } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); go('/equipe/criancas', 'Sala salva.'); }
+    else if (b === 'membros') {
+      const email = cleanEmail(f.email);
+      if (!email) throw new Invalid('Confira o e-mail digitado.');
+      if (c === 'excluir') await fb.deleteDoc(ref('staff', email));
+      else if (!await get('staff', email)) await fb.setDoc(ref('staff', email), { role: 'staff' });
+      go('/equipe/ajustes', c === 'excluir' ? 'Pessoa removida da equipe.' : 'Pessoa adicionada à equipe.');
+    } else if (b === 'ajustes') await saveSettings(f);
+  } catch (e) {
+    const main = root.querySelector('main');
+    main.querySelector('.msg.err')?.remove();
+    main.querySelector('h1').insertAdjacentHTML('afterend', String(html`<p class="msg err" role="alert">${explain(e)}</p>`));
+    scrollTo(0, 0);
+  }
+}
+
+listen(go, submit);
+addEventListener('hashchange', open);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && auth.currentUser && !auth.currentUser.emailVerified) checkVerified().catch(() => {});
+});
+try { await loadBrand(); } catch (e) { explain(e); }
+fb.onAuthStateChanged(auth, () => { me = null; open(); });

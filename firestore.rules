@@ -1,0 +1,114 @@
+rules_version = '2';
+// Quem pode ler e gravar cada dado. É esta a proteção real: o site só mostra as telas.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me() { return request.auth.uid; }
+    function email() { return request.auth.token.email.lower(); }
+    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function staffDoc() { return /databases/$(database)/documents/staff/$(email()); }
+    function isStaff() { return verified() && exists(staffDoc()); }
+    function isAdmin() { return isStaff() && get(staffDoc()).data.role == 'admin'; }
+    function owns() { return verified() && resource.data.uid == me(); }
+    function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function photo(v, max) { return v == null || (v is string && v.size() <= max && v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')); }
+    function cpf(v) { return v is string && v.matches('[0-9]{11}'); }
+    function person(id) { return get(/databases/$(database)/documents/people/$(id)).data; }
+    function child(id) { return get(/databases/$(database)/documents/children/$(id)).data; }
+
+    // Nome, logotipo e banner da igreja aparecem antes do login.
+    match /config/{key} {
+      allow get: if true;
+      allow write: if isAdmin() && key in ['church', 'logo', 'banner'];
+    }
+
+    // O primeiro administrador é criado à mão no console do Firebase.
+    match /staff/{address} {
+      allow get: if verified() && (address == email() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.keys().hasOnly(['role']) && request.resource.data.role == 'staff';
+      allow delete: if isAdmin() && resource.data.role == 'staff';
+    }
+
+    match /rooms/{id} {
+      allow read: if verified();
+      allow create: if isAdmin() && request.resource.data.keys().hasOnly(['name']) && text(request.resource.data.name, 1, 40);
+    }
+
+    match /people/{id} {
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['uid', 'is_self', 'name', 'relation', 'whatsapp', 'cpf_mask', 'can_pickup', 'photo'])
+          && d.uid == me() && d.is_self == (id == me())
+          && text(d.name, 3, 120) && text(d.relation, 1, 30) && d.whatsapp.matches('55[0-9]{11}')
+          && d.cpf_mask.matches('[*]{3}[.][0-9]{3}[.][0-9]{3}-[*]{2}')
+          && d.can_pickup is bool && (d.can_pickup || !d.is_self) && photo(d.photo, 300000);
+      }
+      // No primeiro acesso a ficha ainda não existe, e a pessoa precisa poder perguntar por ela.
+      allow get: if (verified() && id == me()) || owns() || isStaff();
+      allow list: if owns();
+      allow create: if verified() && valid();
+      allow update: if owns() && valid();
+      allow delete: if owns();
+      // CPF completo: só a própria família lê.
+      match /private/dados {
+        allow get, delete: if verified() && person(id).uid == me();
+        allow create, update: if verified() && getAfter(/databases/$(database)/documents/people/$(id)).data.uid == me()
+          && request.resource.data.keys().hasOnly(['cpf']) && cpf(request.resource.data.cpf);
+      }
+    }
+
+    match /children/{id} {
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['uid', 'name', 'birth', 'food', 'photo', 'room', 'consent_at'])
+          && d.uid == me() && text(d.name, 3, 120) && d.birth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && text(d.food, 0, 200) && photo(d.photo, 300000);
+      }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      allow read: if owns() || isStaff();
+      allow create: if verified() && valid() && request.resource.data.room == null && request.resource.data.consent_at == request.time;
+      allow update: if (owns() && valid() && !changed().hasAny(['room', 'consent_at']))
+        || (isStaff() && changed().hasOnly(['room'])
+            && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))));
+      allow delete: if owns();
+      match /private/dados {
+        allow get, delete: if verified() && child(id).uid == me();
+        allow create, update: if verified() && getAfter(/databases/$(database)/documents/children/$(id)).data.uid == me()
+          && request.resource.data.keys().hasOnly(['cpf', 'rg']) && cpf(request.resource.data.cpf) && text(request.resource.data.rg, 0, 20);
+      }
+    }
+
+    // O id é o código secreto dentro do QR Code. A equipe só abre um passe de cada vez, nunca a lista.
+    match /passes/{id} {
+      allow get: if owns() || isStaff();
+      allow list: if owns();
+      allow create: if verified() && id.size() >= 20
+        && request.resource.data.keys().hasOnly(['uid', 'child_id', 'person_id', 'expires_at', 'used_at', 'used_by'])
+        && request.resource.data.uid == me() && request.resource.data.used_at == null && request.resource.data.used_by == null
+        && request.resource.data.expires_at > request.time && request.resource.data.expires_at <= request.time + duration.value(1, 'd')
+        && child(request.resource.data.child_id).uid == me()
+        && person(request.resource.data.person_id).uid == me() && person(request.resource.data.person_id).can_pickup;
+      // Uso único, dentro do prazo e sempre junto com o registro da retirada.
+      allow update: if isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
+        && resource.data.used_at == null && request.time < resource.data.expires_at
+        && request.resource.data.used_at == request.time && request.resource.data.used_by == me()
+        && person(resource.data.person_id).can_pickup
+        && existsAfter(/databases/$(database)/documents/pickups/$(id));
+      allow delete: if owns();
+    }
+
+    match /pickups/{id} {
+      function pass() { return getAfter(/databases/$(database)/documents/passes/$(id)).data; }
+      allow read: if owns() || isStaff();
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['uid', 'child_id', 'child', 'person_name', 'relation', 'at', 'by'])
+        && pass().used_at == request.time && request.resource.data.at == request.time && request.resource.data.by == me()
+        && request.resource.data.uid == pass().uid && request.resource.data.child_id == pass().child_id
+        && request.resource.data.child == child(pass().child_id).name
+        && request.resource.data.person_name == person(pass().person_id).name
+        && request.resource.data.relation == person(pass().person_id).relation;
+      // A família pode apagar o histórico, mas não o registro das últimas 24 horas.
+      allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
+    }
+  }
+}

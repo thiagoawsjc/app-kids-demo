@@ -1,0 +1,66 @@
+// Partes comuns à demonstração e ao app com login.
+import { layout } from './views.js';
+
+export const root = document.getElementById('app');
+export class Invalid extends Error {}
+
+export function render({ settings, me, title, body, image, banner, ...extra }) {
+  const page = new DOMParser().parseFromString(layout({ settings, user: me ? { self: me } : null, title, body, ...extra }), 'text/html');
+  for (const img of page.querySelectorAll('img')) {
+    const [, area, kind, key] = img.getAttribute('src').split(/[/?]/);
+    img.src = image(area, kind, key);
+  }
+  const top = page.querySelector('.banner');
+  if (top) top.style.backgroundImage = `url("${banner || 'cena.svg'}")`;
+  document.body.className = page.body.className;
+  document.title = page.title;
+  root.replaceChildren(...page.body.children);
+  scrollTo(0, 0);
+}
+
+export function qrImage(text) {
+  const code = window.qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  return code.createDataURL(8, 24);
+}
+
+export async function photo(file, { width = 500, height = width, crop = true, max = 300000 } = {}) {
+  if (!file?.size) return null;
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { throw new Invalid('Não conseguimos abrir a imagem. Envie uma foto JPG ou PNG.'); }
+  const scale = (crop ? Math.max : Math.min)(width / bitmap.width, height / bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = crop ? width : Math.max(1, bitmap.width * scale);
+  canvas.height = crop ? height : Math.max(1, bitmap.height * scale);
+  const [w, h] = [bitmap.width * scale, bitmap.height * scale];
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  for (const quality of [0.82, 0.6, 0.4]) {
+    const data = canvas.toDataURL('image/jpeg', quality);
+    if (data.length <= max) return data;
+  }
+  throw new Invalid('Esta imagem ficou grande demais. Envie outra.');
+}
+
+export function listen(go, submit) {
+  root.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="/"]');
+    if (link) { e.preventDefault(); go(link.getAttribute('href')); }
+  });
+  root.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const button = form.querySelector('button');
+    if (form.dataset.confirm) {
+      button.textContent = 'Toque de novo para confirmar';
+      delete form.dataset.confirm;
+      return;
+    }
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await submit(form.getAttribute('action'), Object.fromEntries(new FormData(form))); } finally { button.disabled = false; }
+  });
+}
