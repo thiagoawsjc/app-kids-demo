@@ -16,12 +16,12 @@ const find = (list, key) => list.find((x) => x.id === key);
 const self = () => db.people.find((p) => p.is_self);
 const room = (c) => find(db.rooms, c.room_id)?.name;
 const withPhoto = (x) => ({ ...x, has_photo: Boolean(x.photo) });
-const settings = () => ({ ...db.settings, has_logo: Boolean(db.settings.logo), has_banner: Boolean(db.settings.banner) });
+const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db.settings.banner) });
 
 function show(title, body, extra = {}) {
   const me = db.user && self();
   render({ settings: settings(), me: me && withPhoto(me), title, body, banner: db.settings.banner, ...extra,
-    image: (area, kind, key) => (area === 'marca' ? db.settings.logo : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'crianca' ? db.children : db.people, key).photo) });
+    image: (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'crianca' ? db.children : db.people, key).photo) });
 }
 const note = (text) => html`<p class="msg">${text}</p>`;
 

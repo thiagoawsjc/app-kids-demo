@@ -40,11 +40,11 @@ async function loadBrand() {
   const [church, logo, banner] = await Promise.all(['church', 'logo', 'banner'].map((k) => get('config', k)));
   brand = { ...brand, ...church, logo: isImage(logo?.data) && logo.data, banner: isImage(banner?.data) && banner.data };
 }
-const settings = () => ({ ...brand, has_logo: Boolean(brand.logo), has_banner: Boolean(brand.banner) });
+const settings = () => ({ ...brand, has_logo: true, has_banner: Boolean(brand.banner) });
 function show(title, body, extra = {}) {
   const self = me?.self && withPhoto(me.self);
   if (self) photos[self.id] = self.photo;
-  render({ settings: settings(), me: self, title, body, banner: brand.banner, image: (area, kind, key) => (area === 'marca' ? brand.logo : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]), ...extra });
+  render({ settings: settings(), me: self, title, body, banner: brand.banner, image: (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]), ...extra });
 }
 const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
 const enter = (page, title, data = {}) => show(title, page({ google: config.google, ...data }), { login: true });
