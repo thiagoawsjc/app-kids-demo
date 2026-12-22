@@ -126,8 +126,11 @@ export const resultPage = ({ pass: p, problem }) => problem
 <div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? 'Confirmar entrada' : 'Confirmar retirada'}</button></form><a href="/equipe">Cancelar</a></main>`;
 
+const count = (n) => (n === 1 ? '1 criança' : `${n || 'Nenhuma'} ${n ? 'crianças' : 'criança'}`);
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Crianças e salas</h1>
 ${admin && html`<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>`}
+<h2>Salas</h2>${rooms.length ? html`<ul class="rooms">${rooms.map((r) => html`<li><strong>${r.name}</strong><span class="soft">${count(children.filter((c) => c.room_id === r.id).length)}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}
+<h2>Crianças</h2>
 ${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p></div></div>${foodNote(c.food)}
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room"><option value="">A definir</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label><button class="alt">Salvar sala</button></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;

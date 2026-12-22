@@ -387,8 +387,10 @@ async function submit(path, f) {
     else if (b === 'confirmar') await confirmScan(c);
     else if (b === 'salas') {
       const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
-      if (name && !(await list('rooms')).some((r) => r.name.toLowerCase() === name.toLowerCase())) await fb.setDoc(ref('rooms', newId()), { name });
-      go('/equipe/criancas');
+      if (!name) throw new Invalid('Digite o nome da sala.');
+      if ((await list('rooms')).some((r) => r.name.toLowerCase() === name.toLowerCase())) throw new Invalid(`A sala ${name} já existe. Ela está na lista abaixo.`);
+      await fb.setDoc(ref('rooms', newId()), { name });
+      go('/equipe/criancas', `Sala ${name} adicionada. Agora escolha a sala em cada criança.`);
     } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); go('/equipe/criancas', 'Sala salva.'); }
     else if (b === 'membros') {
       const email = cleanEmail(f.email);
