@@ -103,7 +103,7 @@ function go(path) {
   const [, a, b, c] = path.split('/');
   if (!db.user || a === '' || a === 'entrar') return pages.home();
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
-  if (a === 'responsaveis') return personForm(editable(find(db.people, b)), b);
+  if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
   if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();

@@ -199,8 +199,8 @@ const pages = {
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
   async mydata(message) { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu', message); },
-  async person(key) {
-    if (key === 'novo') return () => personForm(undefined, key);
+  async person(key, who) {
+    if (key === 'novo') return () => personForm(who === 'mae' ? { relation: 'Mãe' } : undefined, key);
     const [p, secret] = await Promise.all([get('people', key), get('people', key, 'private', 'dados')]);
     return () => personForm(editable(p, secret), key);
   },
@@ -341,7 +341,7 @@ async function route(path, notice) {
   if (!me.self) return () => personForm(undefined, 'eu');
   if (!isImage(me.self.photo)) return async () => (await pages.mydata('Coloque a sua foto para continuar.'))();
   if (a === 'meus-dados') return pages.mydata();
-  if (a === 'responsaveis' && b) return pages.person(b);
+  if (a === 'responsaveis' && b) return pages.person(b, c);
   if (a === 'filhos' && b) return pages.child(b);
   if (a === 'passe') return pages.pass(b);
   return pages.home(notice);

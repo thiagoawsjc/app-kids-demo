@@ -62,7 +62,7 @@ const photoField = (row, text) => html`<div class="crop" data-photo="${row?.has_
 <button class="alt" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
 
 export const personPage = ({ person: p = {}, self, message, action, id }) => html`<main>
-<div><h1>${self ? 'Seus dados' : id ? 'Editar responsável' : 'Novo responsável'}</h1><p class="soft">${self ? 'Você também poderá retirar seus filhos.' : 'Mãe, pai, avós ou outra pessoa de confiança.'}</p></div>${error(message)}
+<div><h1>${self ? 'Seus dados' : id ? 'Editar responsável' : p.relation === 'Mãe' ? 'Cadastrar a mãe' : 'Novo responsável'}</h1><p class="soft">${self ? 'Você também poderá retirar seus filhos.' : 'Mãe, pai, avós ou outra pessoa de confiança.'}</p></div>${error(message)}
 <form method="post" action="${action}" enctype="multipart/form-data">
 <label>Nome completo<input name="name" value="${p.name}" maxlength="120" required></label>
 <label>Parentesco com a criança<select name="relation" required><option value="">Escolha</option>${RELATIONS.map((r) => html`<option ${p.relation === r ? html`selected` : ''}>${r}</option>`)}</select></label>
@@ -98,7 +98,7 @@ ${!c.has_photo ? html`<p class="msg warn">Falta a foto. Toque em Editar para col
 ${c.inside ? html`<label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>Gerar QR Code de entrada</button>`}</form>`}</section>`)}
 <a class="btn ${children.length ? 'alt' : ''}" href="/filhos/novo">${children.length ? 'Cadastrar outra criança' : 'Cadastrar criança'}</a>
 <h2>Mãe e responsáveis</h2>
-${!people.some((p) => p.relation === 'Mãe') && html`<p class="msg warn">Falta cadastrar a mãe.</p>`}
+${!people.some((p) => p.relation === 'Mãe') && html`<a class="msg warn" href="/responsaveis/novo/mae">Falta cadastrar a mãe. Toque aqui para cadastrar.</a>`}
 <ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div><a href="${p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`}">Editar</a></li>`)}</ul>
 <a class="btn alt" href="/responsaveis/novo">Adicionar responsável</a></main>`;
 };
