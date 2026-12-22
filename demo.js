@@ -1,11 +1,12 @@
 // Versão de demonstração: as mesmas telas do app, com os dados guardados só neste navegador.
 import { html } from './html.js';
 import * as v from './views.js';
+import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 const KEY = 'app-kids-demo-1';
-const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], photos: [], settings: { church_name: 'Ministério infantil', version: 1 } });
+const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], photos: [], calls: [], settings: { church_name: 'Ministério infantil', version: 1 } });
 let db = empty();
 try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* sem armazenamento: vale enquanto a página estiver aberta */ }
 let login = null;
@@ -43,8 +44,10 @@ const editable = (p) => p && withPhoto({ ...p, cpf: v.fields.cpf(p.cpf), whatsap
 const passInfo = (x) => {
   const c = find(db.children, x.child_id); const p = find(db.people, x.person_id);
   if (!c || !p) return null;
-  return { ...x, child: c.name, birth: c.birth, food: c.food, room: room(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, inside: v.isInside(c.inside_at), can_pickup: p.can_pickup, in_time: x.day === today() };
+  const old = (o) => (x.kind === 'retirada' ? db.photos.filter((h) => h.owner_id === o.id).slice(-3).reverse() : []);
+  return { ...x, child_old: old(c), person_old: old(p), child: c.name, birth: c.birth, food: c.food, room: room(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, inside: v.isInside(c.inside_at), can_pickup: p.can_pickup, in_time: x.day === today() };
 };
+const callOf = (c) => db.calls.find((k) => k.id === c.id && k.at >= c.inside_at);
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
 const pages = {
@@ -52,14 +55,25 @@ const pages = {
     if (!db.user) return showLogin();
     if (!self()) return personForm(undefined, 'eu');
     show('Início', v.homePage({ user: { self: self() }, children: db.children.map((c) => ({ ...withPhoto(c), room: room(c) })), people: db.people.map(withPhoto), whatsappEnabled: true, isStaff: true }));
+    const call = db.children.filter((c) => v.isInside(c.inside_at)).map(callOf).find((k) => k && !k.seen_at);
+    if (call) showCall(call, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Equipe', v.scanPage({ admin: true, notice, inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c) })).filter((c) => c.inside), pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse() }));
+    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+      inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c), call: callOf(c) })).filter((c) => c.inside) }));
+  },
+  camera() {
+    show('Ler QR Code', v.cameraPage({ admin: true }));
     const waiting = db.passes.map(passInfo).filter((p) => p && !p.used_at && p.in_time);
     root.querySelector('#abrir').outerHTML = String(html`<p class="soft">Aqui a equipe aponta a câmera para o QR Code. Na demonstração, toque em um QR Code gerado hoje para simular a leitura.</p>
       ${waiting.map((p) => html`<a class="btn" href="/equipe/ler/${p.id}">Ler QR Code de ${p.kind} de ${p.child}</a>`)}
       ${!waiting.length && html`<a class="btn" href="/">Gerar um QR Code primeiro</a>`}`);
   },
+  call(key) {
+    const c = find(db.children, key);
+    show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), room: room(c) }, person: withPhoto(self()), call: callOf(c) }));
+  },
+  room(key) { show('Editar sala', v.roomPage({ room: find(db.rooms, key) })); },
   scan(key) {
     const x = find(db.passes, key); const p = x && passInfo(x);
     const last = p && todays(p.child_id).filter((k) => k.kind !== 'entrada').at(-1);
@@ -69,14 +83,16 @@ const pages = {
     const p = passInfo(find(db.passes, key));
     show(p.kind === 'entrada' ? 'Entrada' : 'Retirada', v.passPage({ pass: { ...p, has_photo: p.child_photo, active: p.in_time && !p.used_at && p.can_pickup } }));
     const share = root.querySelector('#enviar');
-    if (share) share.outerHTML = String(html`<a class="btn" href="/equipe">Ver como a equipe lê</a>`);
+    if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
   rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map(withPhoto), rooms: db.rooms })); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   manage(notice) {
-    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))],
-      changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
+    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
+  },
+  photos(notice) {
+    show('Histórico de fotos', v.photosPage({ notice, changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
   },
 };
 
@@ -86,7 +102,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -141,7 +157,7 @@ function example() {
 }
 
 async function submit(path, f) {
-  const [, a, b, c] = path.split('/');
+  const [, a, b, c, d] = path.split('/');
   if (a === 'exemplo') return example();
   if (path === '/entrar') { const email = cleanEmail(f.email); return email ? ask('/entrar/codigo', email) : showLogin('Confira o e-mail digitado.', f.email); }
   if (path === '/whatsapp') return ask('/whatsapp/codigo', v.fields.whatsapp(self().whatsapp));
@@ -167,8 +183,14 @@ async function submit(path, f) {
     return pages.staff(p.kind === 'entrada' ? 'Entrada confirmada.' : 'Retirada confirmada.');
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
-    if (name && !db.rooms.some((r) => r.name === name)) db.rooms.push({ id: id(), name });
+    if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);
+    else if (c && name) find(db.rooms, c).name = name;
+    else if (name && !db.rooms.some((r) => r.name === name)) db.rooms.push({ id: id(), name });
     save(); return pages.rooms();
+  } else if (b === 'chamar') {
+    const detail = cleanText(f.detail, 200);
+    db.calls = [...db.calls.filter((k) => k.id !== c), { id: c, child: find(db.children, c).name, reason: detail ? `${f.reason}. ${detail}` : f.reason, by_name: self().name, at: Date.now() }];
+    save(); return pages.call(c);
   } else if (b === 'criancas') { find(db.children, c).room_id = f.room; save(); return pages.rooms(); }
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
@@ -176,7 +198,7 @@ async function submit(path, f) {
     if (email && c !== 'excluir') db.staff.push({ email, name: cleanText(f.name), role: f.role });
     save(); return pages.manage('Equipe atualizada.');
   } else if (b === 'fotos') {
-    db.photos = db.photos.filter((h) => h.id !== c); save(); return pages.manage('Foto antiga apagada.');
+    db.photos = db.photos.filter((h) => h.id !== c); save(); return pages.photos('Foto antiga apagada.');
   } else if (b === 'ajustes') {
     try {
       const s = db.settings;

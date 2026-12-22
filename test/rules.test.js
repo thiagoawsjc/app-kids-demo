@@ -91,6 +91,8 @@ test('só administrador mexe na equipe, nas salas e nos ajustes', async () => {
   for (const u of [ana, staff]) {
     await no(fb.setDoc(u.d('staff', 'novo@x.com'), { role: 'staff' }));
     await no(fb.setDoc(u.d('rooms', 'nova'), { name: 'Nova' }));
+    await no(fb.setDoc(u.d('rooms', 'azul'), { name: 'Outra' }));
+    await no(fb.deleteDoc(u.d('rooms', 'azul')));
     await no(fb.setDoc(u.d('config', 'church'), { church_name: 'Invasão' }));
     await no(fb.getDocs(u.c('staff')));
   }
@@ -101,6 +103,9 @@ test('só administrador mexe na equipe, nas salas e nos ajustes', async () => {
   await no(fb.deleteDoc(admin.d('staff', 'admin@x.com')));
   await no(fb.setDoc(admin.d('staff', 'admin@x.com'), { role: 'staff' }));
   await no(fb.setDoc(staff.d('staff', 'equipe@x.com'), { role: 'admin' }));
+  await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde' });
+  await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde claro' });
+  await fb.deleteDoc(admin.d('rooms', 'verde'));
   await fb.setDoc(admin.d('config', 'church'), { church_name: 'Kids', version: 1 });
 });
 test('QR Code: só para a própria criança e pessoa autorizada, por no máximo um dia', async () => {
@@ -125,12 +130,25 @@ test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apag
   await no(fb.updateDoc(staff.d('children', 'davi'), { inside_at: null }));
   await no(fb.updateDoc(staff.d('children', 'davi'), { inside_at: null, last_scan: token('entrada1') }));
   await no(confirm(staff, id, ana.uid, {}, { state: false }));
+  // chamado: só a equipe chama, só a família responde
+  const call = (u, more) => fb.setDoc(u.d('calls', 'davi'), { uid: ana.uid, child: 'Davi Lima', reason: 'Está chorando', by: u.uid, by_name: 'Prof', at: fb.serverTimestamp(), seen_at: null, ...more });
+  await no(call(ana)); await no(call(bia)); await no(call(staff, { uid: bia.uid })); await no(call(staff, { child: 'Outra' }));
+  await call(staff);
+  await no(fb.getDoc(bia.d('calls', 'davi')));
+  await no(fb.updateDoc(staff.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));
+  await no(fb.updateDoc(bia.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));
+  await no(fb.updateDoc(ana.d('calls', 'davi'), { reason: 'Outro' }));
+  assert.equal((await fb.getDocs(fb.query(ana.c('calls'), fb.where('uid', '==', ana.uid)))).size, 1);
+  await fb.updateDoc(ana.d('calls', 'davi'), { seen_at: fb.serverTimestamp() });
+  await no(fb.deleteDoc(ana.d('calls', 'davi')));
+  await call(staff);
   await no(confirm(ana, id, ana.uid));
   await no(confirm(bia, id, ana.uid));
   await no(confirm(staff, id, ana.uid, {}, { log: false }));
   await no(confirm(staff, id, ana.uid, { person_name: 'Outra pessoa' }));
   await confirm(staff, id, ana.uid);
   assert.equal((await fb.getDoc(ana.d('children', 'davi'))).data().inside_at, null);
+  await no(call(staff)); // já foi embora
   await no(confirm(staff, id, ana.uid));
   await no(fb.deleteDoc(ana.d('pickups', id)));
   await no(fb.deleteDoc(staff.d('pickups', id)));
@@ -157,14 +175,23 @@ test('foto é obrigatória e a troca sempre deixa histórico, que só o administ
     await no(fb.updateDoc(ana.d(col, id), { photo: PHOTO })); // não vale reaproveitar o registro antigo
     await no(fb.updateDoc(ana.d(col, id), { photo_log: 'outro' }));
     await fb.updateDoc(ana.d(col, id), { name: `${name} Dias` });
-    for (const u of [ana, staff]) {
-      await no(fb.getDoc(u.d('photos', `h-${id}`)));
-      await no(fb.deleteDoc(u.d('photos', `h-${id}`)));
-    }
+    await no(fb.getDoc(ana.d('photos', `h-${id}`)));
+    assert.ok((await fb.getDoc(staff.d('photos', `h-${id}`))).exists());
+    await no(fb.getDocs(staff.c('photos')));
+    for (const u of [ana, staff]) await no(fb.deleteDoc(u.d('photos', `h-${id}`)));
+    const again = (prev) => {
+      const b = fb.writeBatch(ana.db);
+      b.update(ana.d(col, id), { photo: PHOTO, photo_log: `h2-${id}` });
+      b.set(ana.d('photos', `h2-${id}`), { uid: ana.uid, kind, owner_id: id, name: `${name} Dias`, photo: NEW, at: fb.serverTimestamp(), ...prev });
+      return b.commit();
+    };
+    await no(again({})); // esconder a foto anterior da equipe não é aceito
+    await no(again({ prev: 'outra' }));
+    await again({ prev: `h-${id}` });
     await no(fb.updateDoc(admin.d('photos', `h-${id}`), { photo: NEW }));
   }
-  await no(fb.setDoc(ana.d('photos', 'solta'), { uid: ana.uid, kind: 'crianca', owner_id: 'lia', name: 'Lia Lima Dias', photo: NEW, at: fb.serverTimestamp() }));
-  assert.equal((await fb.getDocs(admin.c('photos'))).size, 2);
+  await no(fb.setDoc(ana.d('photos', 'solta'), { uid: ana.uid, kind: 'crianca', owner_id: 'lia', name: 'Lia Lima Dias', photo: PHOTO, at: fb.serverTimestamp() }));
+  assert.equal((await fb.getDocs(admin.c('photos'))).size, 4);
   await fb.deleteDoc(admin.d('photos', 'h-lia'));
 });
 test('cadastro antigo sem foto não gera QR Code', async () => {

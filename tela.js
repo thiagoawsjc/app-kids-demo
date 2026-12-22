@@ -5,12 +5,16 @@ import { layout } from './views.js';
 export const root = document.getElementById('app');
 export class Invalid extends Error {}
 
-export function render({ settings, me, title, body, image, banner, ...extra }) {
-  const page = new DOMParser().parseFromString(layout({ settings, user: me ? { self: me } : null, title, body, ...extra }), 'text/html');
-  for (const img of page.querySelectorAll('img')) {
+export function setImages(box, image) {
+  for (const img of box.querySelectorAll('img')) {
     const [, area, kind, key] = img.getAttribute('src').split(/[/?]/);
     img.src = image(area, kind, key);
   }
+}
+
+export function render({ settings, me, title, body, image, banner, ...extra }) {
+  const page = new DOMParser().parseFromString(layout({ settings, user: me ? { self: me } : null, title, body, ...extra }), 'text/html');
+  setImages(page, image);
   const top = page.querySelector('.banner');
   if (top) top.style.backgroundImage = `url("${banner || 'cena.svg'}")`;
   document.body.className = page.body.className;

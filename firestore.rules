@@ -49,7 +49,8 @@ service cloud.firestore {
 
     match /rooms/{id} {
       allow read: if verified();
-      allow create: if isAdmin() && request.resource.data.keys().hasOnly(['name']) && text(request.resource.data.name, 1, 40);
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['name']) && text(request.resource.data.name, 1, 40);
+      allow delete: if isAdmin();
     }
 
     match /people/{id} {
@@ -104,18 +105,36 @@ service cloud.firestore {
       }
     }
 
-    // Histórico das fotos trocadas: nasce na troca, ninguém altera, e só o administrador vê e apaga.
+    // Chamado da equipe para a família. O id é o da criança: só o último chamado fica guardado.
+    match /calls/{id} {
+      function valid() {
+        let d = request.resource.data; let c = child(id);
+        return d.keys().hasOnly(['uid', 'child', 'reason', 'by', 'by_name', 'at', 'seen_at'])
+          && present(c) && d.uid == c.uid && d.child == c.name && text(d.reason, 1, 300) && text(d.by_name, 1, 120)
+          && d.by == me() && d.at == request.time && d.seen_at == null;
+      }
+      allow read: if owns() || isStaff();
+      allow create: if isStaff() && valid();
+      allow update: if (isStaff() && valid())
+        || (owns() && resource.data.seen_at == null && request.resource.data.seen_at == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen_at']));
+      allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
+    }
+
+    // Histórico das fotos trocadas: nasce na troca, ninguém altera, e só o administrador vê a lista e apaga.
+    // Na retirada a equipe abre as últimas, uma a uma, seguindo de photo_log para prev.
     match /photos/{id} {
       function valid() {
         let d = request.resource.data;
         let path = /databases/$(database)/documents/$(d.kind == 'crianca' ? 'children' : 'people')/$(d.owner_id);
         let old = get(path).data; let new = getAfter(path).data;
-        return d.keys().hasOnly(['uid', 'kind', 'owner_id', 'name', 'photo', 'at']) && d.kind in ['crianca', 'pessoa']
+        return d.keys().hasOnly(['uid', 'kind', 'owner_id', 'name', 'photo', 'at', 'prev']) && d.kind in ['crianca', 'pessoa']
           && d.uid == me() && old.uid == me() && d.name == old.name && d.photo == old.photo && d.at == request.time
-          && new.photo_log == id && new.photo != old.photo;
+          && d.get('prev', null) == old.get('photo_log', null) && new.photo_log == id && new.photo != old.photo;
       }
       allow create: if verified() && valid();
-      allow read, delete: if isAdmin();
+      allow get: if isStaff();
+      allow list, delete: if isAdmin();
     }
 
     // O id é o código secreto dentro do QR Code. A equipe só abre um passe de cada vez, nunca a lista.

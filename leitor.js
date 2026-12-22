@@ -19,7 +19,7 @@ export async function scan(found) {
   if (!video.isConnected) { stop(); return; }
   video.hidden = false;
   video.srcObject = stream;
-  await video.play();
+  try { await video.play(); } catch { if (!video.isConnected) { stop(); return; } }
   info.textContent = 'Aponte para o QR Code do responsável.';
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
