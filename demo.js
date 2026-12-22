@@ -15,7 +15,7 @@ const find = (list, key) => list.find((x) => x.id === key);
 
 const self = () => db.people.find((p) => p.is_self);
 const room = (c) => find(db.rooms, c.room_id)?.name;
-const withPhoto = (x) => ({ ...x, has_photo: Boolean(x.photo) });
+const withPhoto = (x) => ({ ...x, inside: v.isInside(x.inside_at), has_photo: Boolean(x.photo) });
 const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db.settings.banner) });
 
 function show(title, body, extra = {}) {
@@ -43,7 +43,7 @@ const editable = (p) => p && withPhoto({ ...p, cpf: v.fields.cpf(p.cpf), whatsap
 const passInfo = (x) => {
   const c = find(db.children, x.child_id); const p = find(db.people, x.person_id);
   if (!c || !p) return null;
-  return { ...x, child: c.name, birth: c.birth, food: c.food, room: room(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, can_pickup: p.can_pickup, in_time: x.day === today() };
+  return { ...x, child: c.name, birth: c.birth, food: c.food, room: room(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, inside: v.isInside(c.inside_at), can_pickup: p.can_pickup, in_time: x.day === today() };
 };
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
@@ -54,20 +54,20 @@ const pages = {
     show('Início', v.homePage({ user: { self: self() }, children: db.children.map((c) => ({ ...withPhoto(c), room: room(c) })), people: db.people.map(withPhoto), whatsappEnabled: true, isStaff: true }));
   },
   staff(notice) {
-    show('Equipe', v.scanPage({ admin: true, notice, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse() }));
+    show('Equipe', v.scanPage({ admin: true, notice, inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c) })).filter((c) => c.inside), pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse() }));
     const waiting = db.passes.map(passInfo).filter((p) => p && !p.used_at && p.in_time);
     root.querySelector('#abrir').outerHTML = String(html`<p class="soft">Aqui a equipe aponta a câmera para o QR Code. Na demonstração, toque em um QR Code gerado hoje para simular a leitura.</p>
-      ${waiting.map((p) => html`<a class="btn" href="/equipe/ler/${p.id}">Ler QR Code de ${p.child}, com ${p.person}</a>`)}
+      ${waiting.map((p) => html`<a class="btn" href="/equipe/ler/${p.id}">Ler QR Code de ${p.kind} de ${p.child}</a>`)}
       ${!waiting.length && html`<a class="btn" href="/">Gerar um QR Code primeiro</a>`}`);
   },
   scan(key) {
     const x = find(db.passes, key); const p = x && passInfo(x);
-    const problem = !p ? 'QR Code inválido ou cancelado' : p.used_at ? 'QR Code já usado' : !p.in_time ? 'QR Code vencido' : !p.can_pickup ? 'Pessoa sem autorização para retirar' : null;
-    show('Conferir retirada', v.resultPage({ pass: p, problem, last: p && todays(p.child_id).at(-1) }), { bare: true });
+    const last = p && todays(p.child_id).filter((k) => k.kind !== 'entrada').at(-1);
+    show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, last) }), { bare: true });
   },
   pass(key) {
     const p = passInfo(find(db.passes, key));
-    show('Retirada', v.passPage({ pass: { ...p, has_photo: p.child_photo, active: p.in_time && !p.used_at && p.can_pickup } }));
+    show(p.kind === 'entrada' ? 'Entrada' : 'Retirada', v.passPage({ pass: { ...p, has_photo: p.child_photo, active: p.in_time && !p.used_at && p.can_pickup } }));
     const share = root.querySelector('#enviar');
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe">Ver como a equipe lê</a>`);
   },
@@ -141,17 +141,18 @@ async function submit(path, f) {
   else if (a === 'conta') db = empty();
   else if (a === 'responsaveis') { if (c !== 'excluir') return savePerson(f, b); db.people = db.people.filter((p) => p.id !== b); }
   else if (a === 'filhos' && c === 'qr') {
-    db.passes = db.passes.filter((x) => x.used_at || x.child_id !== b || x.person_id !== f.person);
-    const pass = { id: id(), child_id: b, person_id: f.person, day: today() };
+    db.passes = db.passes.filter((x) => x.used_at || x.child_id !== b || x.person_id !== f.person || x.kind !== f.kind);
+    const pass = { id: id(), kind: f.kind, child_id: b, person_id: f.person, day: today() };
     db.passes.push(pass); save();
     return pages.pass(pass.id);
   } else if (a === 'filhos') { if (c !== 'excluir') return saveChild(f, b); db.children = db.children.filter((x) => x.id !== b); }
   else if (b === 'confirmar') {
     const x = find(db.passes, c); const p = x && passInfo(x);
-    if (!p || p.used_at || !p.in_time || !p.can_pickup) return pages.scan(c);
+    if (v.scanProblem(p)) return pages.scan(c);
     x.used_at = Date.now();
-    db.pickups.push({ child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
-    return pages.staff('Retirada confirmada.');
+    find(db.children, x.child_id).inside_at = p.kind === 'entrada' ? x.used_at : null;
+    db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
+    return pages.staff(p.kind === 'entrada' ? 'Entrada confirmada.' : 'Retirada confirmada.');
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (name && !db.rooms.some((r) => r.name === name)) db.rooms.push({ id: id(), name });

@@ -15,6 +15,9 @@ service cloud.firestore {
     function person(id) { return get(/databases/$(database)/documents/people/$(id)).data; }
     function child(id) { return get(/databases/$(database)/documents/children/$(id)).data; }
 
+    // A criança está no Kids entre a leitura de entrada e a de retirada. Depois de 12 horas a entrada esquecida perde o efeito.
+    function present(c) { return c.get('inside_at', null) != null && c.inside_at > request.time - duration.value(12, 'h'); }
+
     // Nome, logotipo e banner da igreja aparecem antes do login.
     match /config/{key} {
       allow get: if true;
@@ -60,17 +63,25 @@ service cloud.firestore {
     match /children/{id} {
       function valid() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['uid', 'name', 'birth', 'food', 'photo', 'room', 'consent_at'])
+        return d.keys().hasOnly(['uid', 'name', 'birth', 'food', 'photo', 'room', 'consent_at', 'inside_at', 'last_scan'])
           && d.uid == me() && text(d.name, 3, 120) && d.birth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
           && text(d.food, 0, 200) && photo(d.photo, 300000);
       }
       function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      // Entrada e retirada só mudam junto com a leitura de um QR Code desta criança.
+      function scanned() {
+        let d = request.resource.data;
+        let p = getAfter(/databases/$(database)/documents/passes/$(d.last_scan)).data;
+        return changed().hasOnly(['inside_at', 'last_scan']) && p.child_id == id && p.used_at == request.time && p.used_by == me()
+          && (p.kind == 'entrada' ? !present(resource.data) && d.inside_at == request.time : present(resource.data) && d.inside_at == null);
+      }
       allow read: if owns() || isStaff();
-      allow create: if verified() && valid() && request.resource.data.room == null && request.resource.data.consent_at == request.time;
-      allow update: if (owns() && valid() && !changed().hasAny(['room', 'consent_at']))
+      allow create: if verified() && valid() && !request.resource.data.keys().hasAny(['inside_at', 'last_scan']) && request.resource.data.room == null && request.resource.data.consent_at == request.time;
+      allow update: if (owns() && valid() && !changed().hasAny(['room', 'consent_at', 'inside_at', 'last_scan']))
         || (isStaff() && changed().hasOnly(['room'])
-            && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))));
-      allow delete: if owns();
+            && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))))
+        || (isStaff() && scanned());
+      allow delete: if owns() && !present(resource.data);
       match /private/dados {
         allow get, delete: if verified() && child(id).uid == me();
         allow create, update: if verified() && getAfter(/databases/$(database)/documents/children/$(id)).data.uid == me()
@@ -83,12 +94,13 @@ service cloud.firestore {
       allow get: if owns() || isStaff();
       allow list: if owns();
       allow create: if verified() && id.size() >= 20
-        && request.resource.data.keys().hasOnly(['uid', 'child_id', 'person_id', 'expires_at', 'used_at', 'used_by'])
+        && request.resource.data.keys().hasOnly(['uid', 'kind', 'child_id', 'person_id', 'expires_at', 'used_at', 'used_by'])
+        && request.resource.data.kind in ['entrada', 'retirada']
         && request.resource.data.uid == me() && request.resource.data.used_at == null && request.resource.data.used_by == null
         && request.resource.data.expires_at > request.time && request.resource.data.expires_at <= request.time + duration.value(1, 'd')
         && child(request.resource.data.child_id).uid == me()
         && person(request.resource.data.person_id).uid == me() && person(request.resource.data.person_id).can_pickup;
-      // Uso único, dentro do prazo e sempre junto com o registro da retirada.
+      // Uso único, dentro do prazo e sempre junto com o registro da entrada ou da retirada.
       allow update: if isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
         && resource.data.used_at == null && request.time < resource.data.expires_at
         && request.resource.data.used_at == request.time && request.resource.data.used_by == me()
@@ -97,11 +109,14 @@ service cloud.firestore {
       allow delete: if owns();
     }
 
+    // Registro das entradas e retiradas.
     match /pickups/{id} {
+      function child_after(c) { return getAfter(/databases/$(database)/documents/children/$(c)).data; }
       function pass() { return getAfter(/databases/$(database)/documents/passes/$(id)).data; }
       allow read: if owns() || isStaff();
       allow create: if isStaff()
-        && request.resource.data.keys().hasOnly(['uid', 'child_id', 'child', 'person_name', 'relation', 'at', 'by'])
+        && request.resource.data.keys().hasOnly(['uid', 'kind', 'child_id', 'child', 'person_name', 'relation', 'at', 'by'])
+        && request.resource.data.kind == pass().kind && child_after(pass().child_id).last_scan == id
         && pass().used_at == request.time && request.resource.data.at == request.time && request.resource.data.by == me()
         && request.resource.data.uid == pass().uid && request.resource.data.child_id == pass().child_id
         && request.resource.data.child == child(pass().child_id).name

@@ -28,6 +28,8 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
 const startOfDay = () => new Date(`${today()}T00:00:00-03:00`);
 const endOfDay = () => new Date(`${today()}T23:59:59-03:00`);
 const isImage = (s) => /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s || '');
+const ms = (t) => t?.toMillis() ?? null;
+const presence = (c) => ({ inside_at: ms(c.inside_at), inside: v.isInside(ms(c.inside_at)) });
 const withPhoto = (x) => ({ ...x, has_photo: isImage(x.photo) });
 
 let brand = { church_name: 'Ministério infantil', version: 1 };
@@ -85,7 +87,7 @@ async function passInfo(token) {
   const [c, p, rooms] = await Promise.all([get('children', pass.child_id), get('people', pass.person_id), list('rooms')]);
   if (!c || !p) return null;
   photos[c.id] = c.photo; photos[p.id] = p.photo;
-  return { ...pass, child: c.name, birth: c.birth, food: c.food, room: rooms.find((r) => r.id === c.room)?.name, child_photo: isImage(c.photo), has_photo: isImage(c.photo),
+  return { ...pass, used_at: ms(pass.used_at), ...presence(c), child: c.name, birth: c.birth, food: c.food, room: rooms.find((r) => r.id === c.room)?.name, child_photo: isImage(c.photo), has_photo: isImage(c.photo),
     person_photo: isImage(p.photo), person: p.name, relation: p.relation, cpf_mask: p.cpf_mask, can_pickup: p.can_pickup, in_time: pass.expires_at.toMillis() > Date.now() };
 }
 const pickupsToday = async () => (await list('pickups', fb.where('at', '>=', startOfDay()))).map((k) => ({ ...k, at: k.at.toMillis() })).sort((a, b) => b.at - a.at);
@@ -94,7 +96,7 @@ const pages = {
   async home(notice) {
     const [children, people, rooms] = await Promise.all([mine('children'), mine('people'), list('rooms')]);
     return () => show('Início', v.homePage({ user: { self: me.self }, notice, isStaff: Boolean(me.role),
-      children: remember(children).sort(byName).map((c) => ({ ...c, room: rooms.find((r) => r.id === c.room)?.name })),
+      children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), room: rooms.find((r) => r.id === c.room)?.name })),
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
   async mydata() { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu'); },
@@ -112,21 +114,24 @@ const pages = {
     const p = await passInfo(token);
     if (!p) return () => problem('QR Code não encontrado', 'Volte ao início e gere outro.');
     return () => {
-      show('Retirada', v.passPage({ pass: { ...p, active: p.in_time && !p.used_at && p.can_pickup } }));
+      const active = p.in_time && !p.used_at && p.can_pickup;
+      show(p.kind === 'entrada' ? 'Entrada' : 'Retirada', v.passPage({ pass: { ...p, active } }));
+      if (active) watchPass(token);
       root.querySelector('#enviar')?.addEventListener('click', (e) => share(root.querySelector('.qr').src, e.target.dataset.text));
     };
   },
   async staff(notice) {
-    const pickups = await pickupsToday();
+    const [pickups, inside, rooms] = await Promise.all([pickupsToday(), list('children', fb.where('inside_at', '>', fb.Timestamp.fromMillis(Date.now() - 12 * 3600e3))), list('rooms')]);
     return () => {
-      show('Equipe', v.scanPage({ admin: me.role === 'admin', notice, pickups }));
+      show('Equipe', v.scanPage({ admin: me.role === 'admin', notice, pickups,
+        inside: remember(inside).sort(byName).map((c) => ({ ...c, ...presence(c), room: rooms.find((r) => r.id === c.room)?.name })) }));
       root.querySelector('#abrir').addEventListener('click', () => scan((token) => go(`/equipe/ler/${token}`)));
     };
   },
   async scan(token) {
     const [p, pickups] = await Promise.all([passInfo(token), pickupsToday()]);
-    const bad = !p ? 'QR Code inválido ou cancelado' : p.used_at ? 'QR Code já usado' : !p.in_time ? 'QR Code vencido' : !p.can_pickup ? 'Pessoa sem autorização para retirar' : null;
-    return () => show('Conferir retirada', v.resultPage({ pass: p, problem: bad, last: p && pickups.find((k) => k.child_id === p.child_id) }), { bare: true });
+    const last = p && pickups.find((k) => k.child_id === p.child_id && k.kind !== 'entrada');
+    return () => show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, last) }), { bare: true });
   },
   async rooms(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
@@ -138,8 +143,19 @@ const pages = {
   },
 };
 
+// Enquanto o QR Code está na tela, pergunta se a equipe já leu, por no máximo 5 minutos.
+function watchPass(token) {
+  const mark = turn;
+  let left = 60;
+  const check = async () => {
+    if (mark !== turn || document.hidden || !left--) return;
+    try { if ((await get('passes', token))?.used_at && mark === turn) { open(); return; } } catch { /* sem internet: tenta de novo */ }
+    setTimeout(check, 5000);
+  };
+  setTimeout(check, 5000);
+}
 async function share(src, text) {
-  const file = new File([Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0))], 'retirada.gif', { type: 'image/gif' });
+  const file = new File([Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0))], 'qrcode.gif', { type: 'image/gif' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], text }); } catch { /* a pessoa cancelou */ }
     return;
@@ -238,25 +254,26 @@ async function saveChild(f, key) {
     go('/', 'Dados salvos.');
   } catch (e) { childForm({ ...f, has_photo: isImage(old?.photo) }, key, explain(e)); }
 }
-async function makePass(child_id, person_id) {
-  const old = (await mine('passes')).filter((x) => !x.used_at && x.child_id === child_id && x.person_id === person_id);
+async function makePass(child_id, person_id, kind) {
+  const old = (await mine('passes')).filter((x) => !x.used_at && x.child_id === child_id && x.person_id === person_id && x.kind === kind);
   await Promise.all(old.map((x) => fb.deleteDoc(ref('passes', x.id))));
   const token = newId();
-  await fb.setDoc(ref('passes', token), { uid: auth.currentUser.uid, child_id, person_id, expires_at: fb.Timestamp.fromDate(endOfDay()), used_at: null, used_by: null });
+  await fb.setDoc(ref('passes', token), { uid: auth.currentUser.uid, kind, child_id, person_id, expires_at: fb.Timestamp.fromDate(endOfDay()), used_at: null, used_by: null });
   go(`/passe/${token}`);
 }
-async function confirmPickup(token) {
+async function confirmScan(token) {
   const p = await passInfo(token);
-  if (!p || p.used_at || !p.in_time || !p.can_pickup) return open();
+  if (v.scanProblem(p)) return open();
   const by = auth.currentUser.uid;
   const batch = fb.writeBatch(db);
   batch.update(ref('passes', token), { used_at: fb.serverTimestamp(), used_by: by });
-  batch.set(ref('pickups', token), { uid: p.uid, child_id: p.child_id, child: p.child, person_name: p.person, relation: p.relation, at: fb.serverTimestamp(), by });
+  batch.update(ref('children', p.child_id), { inside_at: p.kind === 'entrada' ? fb.serverTimestamp() : null, last_scan: token });
+  batch.set(ref('pickups', token), { uid: p.uid, kind: p.kind, child_id: p.child_id, child: p.child, person_name: p.person, relation: p.relation, at: fb.serverTimestamp(), by });
   try { await batch.commit(); } catch (e) {
     if (e.code === 'permission-denied') return open(); // outra pessoa da equipe confirmou antes: a tela mostra o motivo
     throw e;
   }
-  return go('/equipe', `Retirada confirmada: ${p.child} com ${p.person}.`);
+  return go('/equipe', p.kind === 'entrada' ? `Entrada confirmada: ${p.child} está no Kids.` : `Retirada confirmada: ${p.child} com ${p.person}.`);
 }
 // Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
 async function erase(name, id) {
@@ -266,7 +283,7 @@ async function erase(name, id) {
 async function eraseHistory(match = () => true) {
   const [passes, pickups] = await Promise.all([mine('passes'), mine('pickups')]);
   const gone = pickups.filter(match);
-  if (gone.some((k) => Date.now() - k.at.toMillis() < 864e5 + 6e4)) throw new Invalid('Houve uma retirada nas últimas 24 horas. Por segurança, só dá para excluir depois desse prazo.');
+  if (gone.some((k) => Date.now() - k.at.toMillis() < 864e5 + 6e4)) throw new Invalid('Houve uma entrada ou retirada nas últimas 24 horas. Por segurança, só dá para excluir depois desse prazo.');
   await Promise.all([...passes.filter(match).map((x) => fb.deleteDoc(ref('passes', x.id))), ...gone.map((x) => fb.deleteDoc(ref('pickups', x.id)))]);
 }
 async function deleteAccount() {
@@ -333,10 +350,10 @@ async function submit(path, f) {
       await Promise.all(passes.map((x) => fb.deleteDoc(ref('passes', x.id))));
       await erase('people', b); go('/', 'Responsável excluído.');
     } else if (a === 'responsaveis') await savePerson(f, b);
-    else if (a === 'filhos' && c === 'qr') await makePass(b, f.person);
+    else if (a === 'filhos' && c === 'qr') await makePass(b, f.person, f.kind);
     else if (a === 'filhos' && c === 'excluir') { await eraseHistory((x) => x.child_id === b); await erase('children', b); go('/', 'Cadastro da criança excluído.'); }
     else if (a === 'filhos') await saveChild(f, b);
-    else if (b === 'confirmar') await confirmPickup(c);
+    else if (b === 'confirmar') await confirmScan(c);
     else if (b === 'salas') {
       const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
       if (name && !(await list('rooms')).some((r) => r.name.toLowerCase() === name.toLowerCase())) await fb.setDoc(ref('rooms', newId()), { name });
@@ -360,7 +377,9 @@ async function submit(path, f) {
 listen(go, submit);
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && auth.currentUser && !auth.currentUser.emailVerified) checkVerified().catch(() => {});
+  if (document.hidden || !auth.currentUser) return;
+  if (!auth.currentUser.emailVerified) checkVerified().catch(() => {});
+  else if (/^#?\/?$|^#\/passe\//.test(location.hash)) open(); // a equipe pode ter lido o QR Code enquanto o app estava fechado
 });
 try { await loadBrand(); } catch (e) { explain(e); }
 fb.onAuthStateChanged(auth, () => { me = null; open(); });

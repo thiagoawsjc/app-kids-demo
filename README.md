@@ -1,6 +1,6 @@
 # App Kids
 
-Cadastro das crianças do ministério infantil e retirada por QR Code. Site estático (GitHub Pages) com login e banco de dados do Firebase, no plano grátis.
+Cadastro das crianças do ministério infantil, com entrada e retirada por QR Code. Cada leitura usa um código próprio, de uso único: a entrada passa a criança para a equipe, e a retirada só é aceita depois dela. Site estático (GitHub Pages) com login e banco de dados do Firebase, no plano grátis.
 
 - `config.js`: dados do projeto no Firebase. Com `null`, o site abre a demonstração, que guarda tudo só no aparelho.
 - `firestore.rules`: quem pode ver e mudar cada dado. Ao alterar, publique também em Firestore > Regras.

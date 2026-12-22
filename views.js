@@ -4,6 +4,23 @@ import { ageText, formatCpf, formatWhatsapp, maskCpf, today } from './validate.j
 export const RELATIONS = ['Mãe', 'Pai', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Responsável legal', 'Outro'];
 const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
+// Uma entrada esquecida, sem retirada, perde o efeito em 12 horas (o mesmo prazo está em firestore.rules).
+export const isInside = (at) => Boolean(at) && Date.now() - at < 12 * 3600e3;
+const isEntry = (p) => p.kind === 'entrada';
+
+// Por que a equipe não pode confirmar esta leitura. `last` é a última retirada de hoje.
+export function scanProblem(p, last) {
+  const again = 'Peça ao responsável para abrir o app e gerar um novo QR Code.';
+  if (!p || !p.kind) return { title: 'QR Code inválido ou cancelado', text: again };
+  if (p.used_at) return { title: 'QR Code já usado', text: again };
+  if (!p.in_time) return { title: 'QR Code vencido', text: again };
+  if (isEntry(p)) return p.inside ? { title: `${p.child} já está no Kids`, text: 'A entrada já foi registrada. Para retirar, o responsável precisa gerar o QR Code de retirada.' } : null;
+  if (!p.can_pickup) return { title: 'Pessoa sem autorização para retirar', text: 'Fale com o responsável pelo cadastro da criança.' };
+  if (p.inside) return null;
+  return last ? { title: `${p.child} já foi retirada`, text: `Hoje às ${time(last.at)}, por ${last.person_name}.` }
+    : { title: 'Entrada não registrada', text: `${p.child} não consta no Kids. Leia primeiro o QR Code de entrada.` };
+}
+
 const pic = (kind, row, cls = 'pic') => row.has_photo
   ? html`<img class="${cls}" src="/foto/${kind}/${row.id}" alt="Foto de ${row.name}">`
   : html`<div class="${cls}" aria-hidden="true">${row.name[0]}</div>`;
@@ -69,8 +86,9 @@ export const homePage = ({ user, children, people, whatsappEnabled, isStaff, not
 ${isStaff && html`<a class="btn dark" href="/equipe">Abrir área da equipe</a>`}
 ${whatsappEnabled && !user.self.whatsapp_verified_at && html`<form method="post" action="/whatsapp"><p class="msg warn">Falta confirmar seu WhatsApp ${formatWhatsapp(user.self.whatsapp)}.</p><button class="alt">Receber código no WhatsApp</button></form>`}
 <h1>Seus filhos</h1>
-${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div class="grow"><h2>${c.name}</h2><p class="soft">${ageText(c.birth)}, ${c.room ? `Sala ${c.room}` : 'sala a definir pela equipe'}</p></div><a href="/filhos/${c.id}">Editar</a></div>
-<form method="post" action="/filhos/${c.id}/qr"><label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button></form></section>`)}
+${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div class="grow"><h2>${c.name}</h2><p class="soft">${ageText(c.birth)}, ${c.room ? `Sala ${c.room}` : 'sala a definir pela equipe'}</p>${c.inside && html`<p class="in">No Kids desde ${time(c.inside_at)}</p>`}</div><a href="/filhos/${c.id}">Editar</a></div>
+<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
+${c.inside ? html`<label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>Gerar QR Code de entrada</button>`}</form></section>`)}
 <a class="btn ${children.length ? 'alt' : ''}" href="/filhos/novo">${children.length ? 'Cadastrar outra criança' : 'Cadastrar criança'}</a>
 <h2>Mãe e responsáveis</h2>
 ${!people.some((p) => p.relation === 'Mãe') && html`<p class="msg warn">Falta cadastrar a mãe.</p>`}
@@ -79,27 +97,28 @@ ${!people.some((p) => p.relation === 'Mãe') && html`<p class="msg warn">Falta c
 };
 
 export const passPage = ({ pass: p }) => html`<main class="raised"><section class="card"><div class="row">${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.has_photo })}<div><h1>${p.child}</h1><p class="soft">${ageText(p.birth)}, ${p.room ? `Sala ${p.room}` : 'sala a definir'}</p></div></div>
-${p.active ? html`<img class="qr" src="/passe/${p.id}/qr.png" alt="QR Code de retirada"><p class="center">Quem retira: <strong>${p.person}, ${p.relation.toLowerCase()}</strong><br>Vale só hoje e uma única vez.</p>`
-    : html`<p class="msg warn">${p.used_at ? 'Este QR Code já foi usado.' : 'Este QR Code venceu. Gere outro.'}</p>`}</section>
-${p.active && html`<button id="enviar" type="button" data-img="/passe/${p.id}/qr.png" data-text="QR Code para retirar ${p.child}. Vale só hoje.">Enviar para quem vai retirar</button>`}
+${p.active ? html`<img class="qr" src="/passe/${p.id}/qr.png" alt="QR Code de ${p.kind}"><p class="center">${isEntry(p) ? html`<strong>QR Code de entrada</strong><br>Mostre para a equipe na chegada.` : html`<strong>QR Code de retirada</strong><br>Quem retira: ${p.person}, ${p.relation.toLowerCase()}`}<br>Vale só hoje e uma única vez.</p>`
+    : p.used_at ? html`<p class="msg" role="status">${isEntry(p) ? `Entrada confirmada às ${time(p.used_at)}. Para buscar, gere o QR Code de retirada no início.` : `Retirada confirmada às ${time(p.used_at)}.`}</p>`
+      : html`<p class="msg warn">Este QR Code não vale mais. Gere outro.</p>`}</section>
+${p.active && html`<button id="enviar" type="button" data-img="/passe/${p.id}/qr.png" data-text="QR Code de ${p.kind}: ${p.child}. Vale só hoje.">Enviar para quem vai ${isEntry(p) ? 'levar' : 'retirar'}</button>`}
 <a class="btn alt" href="/">Voltar</a></main>`;
 
 const foodNote = (food) => food && html`<p class="msg warn">Restrição alimentar: ${food}</p>`;
 const staffNav = (admin) => html`<nav><a href="/equipe">Ler QR Code</a><a href="/equipe/criancas">Crianças e salas</a>${admin && html`<a href="/equipe/ajustes">Ajustes da igreja</a>`}<a href="/">Meu cadastro</a></nav>`;
 
-export const scanPage = ({ waiting, admin, pickups, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Retirada</h1>
+export const scanPage = ({ waiting, admin, inside, pickups, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Entrada e retirada</h1>
 <button id="abrir" type="button">Ler QR Code</button><video id="camera" playsinline muted hidden></video><p id="aviso" class="soft" role="status"></p>
 ${waiting && html`<h2>Códigos de acesso pedidos</h2><p class="msg warn">Informe o código só pessoalmente, a quem você conhece. Confira se o e-mail é da pessoa.</p>${waiting.length ? html`<ul>${waiting.map((w) => html`<li>${w.email}<br><strong>${w.code}</strong></li>`)}</ul>` : html`<p class="soft">Ninguém está esperando código.</p>`}`}
-<h2>Retiradas de hoje</h2>${pickups.length ? html`<ul>${pickups.map((p) => html`<li><strong>${time(p.at)} ${p.child}</strong><br><span class="soft">com ${p.person_name}, ${p.relation.toLowerCase()}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma retirada ainda.</p>`}</main>`;
+<h2>No Kids agora: ${inside.length}</h2>${inside.length ? html`<ul>${inside.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><h3>${c.name}</h3><p class="soft">${c.room ? `Sala ${c.room}` : 'Sala a definir'}, desde ${time(c.inside_at)}</p>${c.food && html`<p class="soft">Restrição: ${c.food}</p>`}</div></li>`)}</ul>` : html`<p class="soft">Nenhuma criança no momento.</p>`}
+<h2>Movimento de hoje</h2>${pickups.length ? html`<ul>${pickups.map((p) => html`<li><strong>${time(p.at)} ${p.child}</strong><br><span class="soft">${isEntry(p) ? 'Entrada, cadastro de' : 'Retirada por'} ${p.person_name}, ${p.relation.toLowerCase()}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma entrada ou retirada ainda.</p>`}</main>`;
 
-export const resultPage = ({ pass: p, problem, last }) => problem
-  ? html`<div class="status no" role="alert">Não liberar</div><main><h1>${problem}</h1><p>Peça ao responsável para abrir o app e gerar um novo QR Code.</p><a class="btn" href="/equipe">Ler outro QR Code</a></main>`
-  : html`<div class="status">Retirada autorizada</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
-${last && html`<p class="msg err" role="alert">Atenção: esta criança já foi retirada hoje às ${time(last.at)} por ${last.person_name}.</p>`}
+export const resultPage = ({ pass: p, problem }) => problem
+  ? html`<div class="status no" role="alert">Não confirmar</div><main><h1>${problem.title}</h1><p>${problem.text}</p><a class="btn" href="/equipe">Ler outro QR Code</a></main>`
+  : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? 'Entrada no Kids' : 'Retirada autorizada'}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 <div class="facts"><div>Sala<strong>${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${foodNote(p.food)}
-<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>Quem vai retirar<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
+<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
 ${!p.person_photo && html`<p class="msg warn">Sem foto deste responsável. Confira um documento.</p>`}
-<form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">Confirmar retirada</button></form><a href="/equipe">Cancelar</a></main>`;
+<form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? 'Confirmar entrada' : 'Confirmar retirada'}</button></form><a href="/equipe">Cancelar</a></main>`;
 
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${staffNav(admin)}${notice && html`<p class="msg" role="status">${notice}</p>`}<h1>Crianças e salas</h1>
 ${admin && html`<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>`}

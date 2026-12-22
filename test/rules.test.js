@@ -25,13 +25,18 @@ const no = (promise) => assert.rejects(promise, { code: 'permission-denied' });
 const person = (uid, more) => ({ uid, is_self: true, name: 'Ana Lima', relation: 'Mãe', whatsapp: '5511955512345', cpf_mask: '***.447.777-**', can_pickup: true, photo: null, ...more });
 const child = (uid, more) => ({ uid, name: 'Davi Lima', birth: '2020-01-02', food: '', photo: null, room: null, consent_at: fb.serverTimestamp(), ...more });
 const later = (ms) => fb.Timestamp.fromMillis(Date.now() + ms);
-const pass = (uid, more) => ({ uid, child_id: 'davi', person_id: uid, expires_at: later(3600e3), used_at: null, used_by: null, ...more });
+const pass = (uid, more) => ({ uid, kind: 'retirada', child_id: 'davi', person_id: uid, expires_at: later(3600e3), used_at: null, used_by: null, ...more });
 const token = (n) => `token-bem-comprido-${n}`;
-function confirm(u, id, uid, more = {}, { log = true } = {}) {
+function confirm(u, id, uid, more = {}, { log = true, state = true, kind = 'retirada' } = {}) {
   const b = fb.writeBatch(u.db);
   b.update(u.d('passes', id), { used_at: fb.serverTimestamp(), used_by: u.uid });
-  if (log) b.set(u.d('pickups', id), { uid, child_id: 'davi', child: 'Davi Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: u.uid, ...more });
+  if (state) b.update(u.d('children', 'davi'), { inside_at: kind === 'entrada' ? fb.serverTimestamp() : null, last_scan: id });
+  if (log) b.set(u.d('pickups', id), { uid, kind, child_id: 'davi', child: 'Davi Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: u.uid, ...more });
   return b.commit();
+}
+async function enter(n) {
+  await fb.setDoc(ana.d('passes', token(n)), pass(ana.uid, { kind: 'entrada' }));
+  await confirm(staff, token(n), ana.uid, {}, { kind: 'entrada' });
 }
 let ana, bia, staff, admin, fake;
 
@@ -104,17 +109,40 @@ test('QR Code: só para a própria criança e pessoa autorizada, por no máximo 
 test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apaga no dia', async () => {
   const id = token('uso');
   await fb.setDoc(ana.d('passes', id), pass(ana.uid));
+  await no(confirm(staff, id, ana.uid)); // ainda não entrou
+  await enter('entrada1');
+  await no(enter('entrada2')); // já está no Kids
+  await no(confirm(staff, token('entrada2'), ana.uid)); // QR de entrada não retira
+  await no(fb.deleteDoc(ana.d('children', 'davi')));
+  await no(fb.updateDoc(ana.d('children', 'davi'), { inside_at: null }));
+  await no(fb.updateDoc(staff.d('children', 'davi'), { inside_at: null }));
+  await no(fb.updateDoc(staff.d('children', 'davi'), { inside_at: null, last_scan: token('entrada1') }));
+  await no(confirm(staff, id, ana.uid, {}, { state: false }));
   await no(confirm(ana, id, ana.uid));
   await no(confirm(bia, id, ana.uid));
   await no(confirm(staff, id, ana.uid, {}, { log: false }));
   await no(confirm(staff, id, ana.uid, { person_name: 'Outra pessoa' }));
   await confirm(staff, id, ana.uid);
+  assert.equal((await fb.getDoc(ana.d('children', 'davi'))).data().inside_at, null);
   await no(confirm(staff, id, ana.uid));
   await no(fb.deleteDoc(ana.d('pickups', id)));
   await no(fb.deleteDoc(staff.d('pickups', id)));
   await no(fb.getDocs(bia.c('pickups')));
 });
+test('entrada esquecida há mais de 12 horas não impede a próxima', async () => {
+  await fb.setDoc(ana.d('children', 'bento'), child(ana.uid, { name: 'Bento Lima' }));
+  await no(fb.setDoc(ana.d('children', 'novo'), child(ana.uid, { inside_at: fb.serverTimestamp() })));
+  await post(`http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/children/bento?updateMask.fieldPaths=inside_at`, { fields: { inside_at: { timestampValue: new Date(Date.now() - 13 * 3600e3).toISOString() } } }, 'PATCH');
+  const id = token('bento');
+  await fb.setDoc(ana.d('passes', id), pass(ana.uid, { kind: 'entrada', child_id: 'bento' }));
+  const b = fb.writeBatch(staff.db);
+  b.update(staff.d('passes', id), { used_at: fb.serverTimestamp(), used_by: staff.uid });
+  b.update(staff.d('children', 'bento'), { inside_at: fb.serverTimestamp(), last_scan: id });
+  b.set(staff.d('pickups', id), { uid: ana.uid, kind: 'entrada', child_id: 'bento', child: 'Bento Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: staff.uid });
+  await b.commit();
+});
 test('pessoa que perdeu a autorização e QR Code vencido não liberam a criança', async () => {
+  await enter('entrada3');
   await fb.setDoc(ana.d('people', 'avo'), person(ana.uid, { is_self: false, name: 'Rui Lima', relation: 'Avô' }));
   await fb.setDoc(ana.d('passes', token('avo')), pass(ana.uid, { person_id: 'avo' }));
   await fb.updateDoc(ana.d('people', 'avo'), { can_pickup: false });
