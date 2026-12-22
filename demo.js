@@ -59,7 +59,7 @@ const pages = {
     if (call) showCall(call, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, detail: { room: (key) => room(find(db.children, key)), staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c), call: callOf(c) })).filter((c) => c.inside) }));
   },
   camera() {

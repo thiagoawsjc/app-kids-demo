@@ -121,9 +121,28 @@ function repeat(seconds, job) {
   };
   setTimeout(again, seconds * 1000);
 }
-function dayData({ pickups, inside, rooms, calls }) {
+// Sala e professor de cada leitura: só são buscados quando alguém abre o movimento do dia.
+async function loadMoves(day) {
+  const moves = [...day.pickups.values()];
+  const missing = (key, map) => [...new Set(moves.map((k) => k[key]))].filter((id) => !map.has(id));
+  await Promise.all([
+    ...missing('child_id', day.kids).map(async (id) => day.kids.set(id, day.inside.get(id) || await get('children', id))),
+    ...missing('by', day.staff).map(async (id) => day.staff.set(id, (await get('people', id))?.name)),
+  ]);
+  day.loaded = true;
+}
+function drawDay(day) {
+  const box = root.querySelector('#agora');
+  if (!box) return;
+  const draft = document.createElement('template');
+  draft.innerHTML = String(v.daySection(dayData(day)));
+  setImages(draft.content, image);
+  box.replaceChildren(draft.content);
+}
+function dayData({ pickups, inside, rooms, calls, open, loaded, kids: known, staff }) {
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { rooms, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  const room = (id) => rooms.find((r) => r.id === id)?.name;
+  return { rooms, open, detail: loaded && { room: (id) => room(known.get(id)?.room), staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), room: rooms.find((r) => r.id === c.room)?.name, call: call && callTimes(call) }; }) };
 }
 function watchDay(day) {
@@ -138,11 +157,8 @@ function watchDay(day) {
     news.forEach((k) => day.pickups.set(k.id, k));
     kids.forEach(([id, c]) => (c && presence(c).inside ? day.inside.set(id, c) : day.inside.delete(id)));
     day.calls = calls;
-    const box = root.querySelector('#agora');
-    const draft = document.createElement('template');
-    draft.innerHTML = String(v.daySection(dayData(day)));
-    setImages(draft.content, image);
-    box.replaceChildren(draft.content);
+    if (day.loaded) await loadMoves(day);
+    if (current()) drawDay(day);
   });
 }
 const watchCall = (id) => repeat(5, async (current) => {
@@ -195,8 +211,16 @@ const pages = {
   },
   async staff(notice) {
     const [pickups, inside, rooms, calls] = await Promise.all([list('pickups', fb.where('at', '>=', startOfDay())), list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls()]);
-    const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls };
-    return () => { show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) })); watchDay(day); };
+    const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, open: false, kids: new Map(), staff: new Map() };
+    return () => {
+      show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
+      root.querySelector('#agora').addEventListener('toggle', (e) => {
+        if (day.open === e.target.open) return;
+        day.open = e.target.open;
+        if (day.open) loadMoves(day).then(() => drawDay(day)).catch((error) => { e.target.querySelector('[role=status]')?.replaceChildren(explain(error)); });
+      }, true);
+      watchDay(day);
+    };
   },
   camera() {
     return () => {

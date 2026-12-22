@@ -133,13 +133,22 @@ export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>
 
 const roomName = (name) => (name ? `Sala ${name}` : 'Sala a definir');
 // `inside`: crianças que entraram e ainda não saíram, com o nome da sala e o chamado aberto, se houver.
-export function daySection({ inside, rooms, pickups }) {
+// `detail` diz a sala de cada criança e o nome de quem confirmou cada leitura.
+function movesByRoom(pickups, rooms, detail) {
+  const kids = new Map();
+  for (const k of [...pickups].sort((a, b) => a.at - b.at)) kids.set(k.child_id, [...(kids.get(k.child_id) || []), k]);
+  const list = [...kids].map(([id, moves]) => [detail.room(id) || null, [moves[0].child, moves]]).sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR'));
+  return [...rooms.map((r) => r.name), null].map((name) => [name, list.filter(([room]) => room === name).map(([, kid]) => kid)]).filter(([, found]) => found.length);
+}
+export function daySection({ inside, rooms, pickups, detail, open }) {
   const left = new Set(pickups.filter((k) => !isEntry(k) && !inside.some((c) => c.id === k.child_id)).map((k) => k.child_id)).size;
+  const total = inside.length + left;
   const groups = [...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]);
-  return html`<div class="facts three"><div>Entraram<strong>${inside.length + left}</strong></div><div>Já saíram<strong>${left}</strong></div><div>Faltam sair<strong>${inside.length}</strong></div></div>
+  return html`<div class="facts three"><div>Entraram<strong>${total}</strong></div><div>Já saíram<strong>${left}</strong></div><div>Faltam sair<strong>${inside.length}</strong></div></div>
 <h2>No Kids agora, por sala</h2><ul class="rooms">${groups.filter(([name, list]) => name || list.length).map(([name, list]) => html`<li><strong>${roomName(name)}</strong><span class="${list.length ? '' : 'soft'}">${count(list.length)}</span></li>`)}</ul>
 ${groups.filter(([, list]) => list.length).map(([name, list]) => html`<h3>${roomName(name)}</h3><ul>${list.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${c.call && html`<p class="in">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div><a href="/equipe/chamar/${c.id}">Chamar</a></li>`)}</ul>`)}
-<h2>Movimento de hoje</h2>${pickups.length ? html`<ul>${pickups.map((p) => html`<li><strong>${time(p.at)} ${p.child}</strong><br><span class="soft">${isEntry(p) ? 'Entrada, cadastro de' : 'Retirada por'} ${p.person_name}, ${p.relation.toLowerCase()}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma entrada ou retirada ainda.</p>`}`;
+<details class="card" ${open ? html`open` : ''}><summary><h2>Movimento de hoje</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
+${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<h3>${roomName(name)}</h3><ul>${kids.map(([child, moves]) => html`<li><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul>`)}</details>`;
 }
 export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div><div id="agora" class="stack">${daySection(day)}</div></main>`;
 
