@@ -222,8 +222,8 @@ function go(path, notice) {
 }
 
 // ---- Gravações ----
-const chosen = async (f, old) => (await photo(f.photo)) || (isImage(f.photo_draft) && f.photo_draft) || old?.photo || null;
-const draft = (x, old) => ({ has_photo: isImage(x.photo || old?.photo), photo_draft: x.photo && x.photo !== old?.photo && x.photo });
+const chosen = async (f, old) => (isImage(f.photo_draft) && f.photo_draft) || (await photo(f.photo)) || old?.photo || null;
+const draft = (x, old) => ({ photo: x.photo || old?.photo, has_photo: isImage(x.photo || old?.photo), photo_draft: x.photo && x.photo !== old?.photo && x.photo });
 // Guarda a foto anterior no histórico, na mesma gravação que põe a nova.
 function keepPhoto(batch, kind, id, old, x) {
   if (old?.photo_log) x.photo_log = old.photo_log;

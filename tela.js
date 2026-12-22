@@ -1,4 +1,5 @@
 // Partes comuns à demonstração e ao app com login.
+import { encode, setupCrop } from './recortar.js';
 import { layout } from './views.js';
 
 export const root = document.getElementById('app');
@@ -15,6 +16,7 @@ export function render({ settings, me, title, body, image, banner, ...extra }) {
   document.body.className = page.body.className;
   document.title = page.title;
   root.replaceChildren(...page.body.children);
+  root.querySelectorAll('.crop').forEach(setupCrop);
   scrollTo(0, 0);
 }
 
@@ -38,11 +40,9 @@ export async function photo(file, { width = 500, height = width, crop = true, ma
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(bitmap, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-  for (const quality of [0.82, 0.6, 0.4]) {
-    const data = canvas.toDataURL('image/jpeg', quality);
-    if (data.length <= max) return data;
-  }
-  throw new Invalid('Esta imagem ficou grande demais. Envie outra.');
+  const data = encode(canvas, max);
+  if (!data) throw new Invalid('Esta imagem ficou grande demais. Envie outra.');
+  return data;
 }
 
 export function listen(go, submit) {
@@ -53,7 +53,7 @@ export function listen(go, submit) {
   root.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
-    const button = form.querySelector('button');
+    const button = e.submitter || form.querySelector('button:not([type=button])');
     if (form.dataset.confirm) {
       button.textContent = 'Toque de novo para confirmar';
       delete form.dataset.confirm;

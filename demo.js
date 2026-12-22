@@ -89,8 +89,8 @@ function go(path) {
   return pages.home();
 }
 
-const chosen = async (f, old) => (await photo(f.photo)) || f.photo_draft || old?.photo;
-const draft = (x, old) => ({ has_photo: Boolean(x.photo || old?.photo), photo_draft: x.photo !== old?.photo && x.photo });
+const chosen = async (f, old) => f.photo_draft || (await photo(f.photo)) || old?.photo;
+const draft = (x, old) => ({ photo: x.photo || old?.photo, has_photo: Boolean(x.photo || old?.photo), photo_draft: x.photo !== old?.photo && x.photo });
 const keepPhoto = (kind, old, x) => { if (old?.photo && old.photo !== x.photo) db.photos.push({ id: id(), kind, owner_id: old.id, name: old.name, photo: old.photo, at: Date.now() }); };
 async function savePerson(f, key) {
   const me = key === 'eu';

@@ -56,7 +56,10 @@ export const codePage = ({ manual, action, target, hidden, message, back }) => h
 <label>Código<input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
 <button>Confirmar</button></form><a href="${back}">Voltar</a></main>`;
 
-const photoField = (row, text) => html`<label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : 'Obrigatória. Rosto de frente e bem visível.'}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${row?.has_photo ? '' : html`required`}></label>${row?.photo_draft && html`<input type="hidden" name="photo_draft" value="${row.photo_draft}">`}`;
+const photoField = (row, text) => html`<div class="crop" data-photo="${row?.has_photo && row.photo}"><label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : 'Obrigatória. Rosto de frente e bem visível.'}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${row?.has_photo ? '' : html`required`}></label>
+<div class="stage" hidden><canvas width="500" height="500" tabindex="-1" role="img" aria-label="Prévia da foto. Use as setas para mover."></canvas></div>
+<div class="tools" hidden><p class="soft center">Arraste a foto para centralizar o rosto no círculo.</p><label>Zoom<input type="range" min="1" max="4" step="0.01" value="1"></label></div>
+<button class="alt" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
 
 export const personPage = ({ person: p = {}, self, message, action, id }) => html`<main>
 <div><h1>${self ? 'Seus dados' : id ? 'Editar responsável' : 'Novo responsável'}</h1><p class="soft">${self ? 'Você também poderá retirar seus filhos.' : 'Mãe, pai, avós ou outra pessoa de confiança.'}</p></div>${error(message)}
