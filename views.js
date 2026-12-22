@@ -156,12 +156,19 @@ export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admi
 
 const REASONS = ['Está chorando e precisa de você', 'Precisa ir ao banheiro ou trocar a fralda', 'Não está se sentindo bem', 'Precisamos falar com você'];
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);
+// No computador abre direto o WhatsApp Web; no celular, o aplicativo. Quem envia é a pessoa da equipe, pelo WhatsApp dela.
+function whatsappButton(phone, text) {
+  const mobile = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+  const href = mobile ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`;
+  return html`<a class="btn" target="_blank" rel="noopener" href="${href}">${mobile ? 'Abrir WhatsApp com a mensagem pronta' : 'Abrir WhatsApp Web com a mensagem pronta'}</a>`;
+}
+
 export const callPage = ({ admin, child: c, person: p, call, church, message }) => html`<main>${staffNav(admin, 'now')}<h1>Chamar responsável</h1>${error(message)}
 <div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}</p></div></div>
 <div class="row">${pic('pessoa', p)}<div><h3>${p.name}</h3><p class="soft">${p.relation}, ${formatWhatsapp(p.whatsapp)}</p></div></div>
 ${call && html`<section class="card"><p>${call.reason}</p><p id="visto" class="msg" role="status">${callState(call)}</p>
 <p class="soft">O aviso só aparece com o app aberto no celular da família. Mande também pelo WhatsApp:</p>
-<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${p.whatsapp}?text=${encodeURIComponent(`Olá, ${p.name.split(' ')[0]}! Aqui é do Kids (${church}). Precisamos de você por causa de ${c.name}${c.room ? ` (sala ${c.room})` : ''}. Motivo: ${call.reason}. Por favor, venha até o Kids.`)}">Abrir WhatsApp com a mensagem pronta</a></section>`}
+${whatsappButton(p.whatsapp, `Olá, ${p.name.split(' ')[0]}! Aqui é do Kids (${church}). Precisamos de você por causa de ${c.name}${c.room ? ` (sala ${c.room})` : ''}. Motivo: ${call.reason}. Por favor, venha até o Kids.`)}</section>`}
 <form method="post" action="/equipe/chamar/${c.id}"><label>Motivo<select name="reason">${REASONS.map((r) => html`<option>${r}</option>`)}</select></label><label>Detalhe (se quiser)<input name="detail" maxlength="200"></label>
 <button class="${call ? 'alt' : ''}">${call ? 'Chamar de novo' : 'Chamar'}</button></form><a href="/equipe">Voltar</a></main>`;
 
