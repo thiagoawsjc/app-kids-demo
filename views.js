@@ -138,13 +138,18 @@ export const settingsPage = ({ settings: s, message, notice }) => html`<main>${s
 <label>Banner de fundo<small>Imagem deitada. Sem banner, aparece o desenho da igrejinha.</small><input type="file" name="banner" accept="image/jpeg,image/png,image/webp"></label>
 ${s.has_banner && html`<label class="check"><input type="checkbox" name="remove_banner" value="1"><span>Voltar para o desenho da igrejinha</span></label>`}<button>Salvar</button></form></main>`;
 
+const memberFields = (m = {}) => html`<label>Nome<input name="name" value="${m.name}" maxlength="120" required></label><label>E-mail que a pessoa usa para entrar<input type="email" name="email" value="${m.email}" required></label>
+<label>Acesso<select name="role">${['staff', 'admin'].map((r) => html`<option value="${r}" ${r === m.role ? html`selected` : ''}>${ROLES[r]}</option>`)}</select></label>`;
+
+export const memberPage = ({ member: m }) => html`<main>${staffNav(true)}<h1>Editar pessoa</h1>
+<form method="post" action="/equipe/membros/editar"><input type="hidden" name="old" value="${m.email}">${memberFields(m)}<button>Salvar</button></form>
+<form method="post" action="/equipe/membros/excluir" data-confirm="1"><input type="hidden" name="email" value="${m.email}"><button class="link bad">Remover da equipe</button></form><a href="/equipe/gerenciar">Voltar</a></main>`;
+
 export const managePage = ({ me, staff, changes, more, message, notice }) => html`<main>${staffNav(true)}<h1>Gerenciamento</h1>${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <h2>Quem tem acesso</h2><p class="soft">Professor lê os QR Codes, vê as crianças e define a sala. Administrador também cuida da equipe, das salas, dos ajustes e do histórico de fotos.</p>
 <ul>${staff.map((m) => html`<li class="card"><div class="row"><div class="grow"><h3>${m.name || m.email}</h3>${m.name && html`<p class="soft mail">${m.email}</p>`}</div>${badge(m.role)}</div>
-${m.email === me ? html`<p class="soft">Este é o seu acesso.</p>` : html`<div class="row wrap"><form method="post" action="/equipe/membros/papel" data-confirm="1"><input type="hidden" name="email" value="${m.email}"><input type="hidden" name="name" value="${m.name}"><input type="hidden" name="role" value="${m.role === 'admin' ? 'staff' : 'admin'}"><button class="link">Tornar ${m.role === 'admin' ? 'professor' : 'administrador'}</button></form>
-<form method="post" action="/equipe/membros/excluir" data-confirm="1"><input type="hidden" name="email" value="${m.email}"><button class="link bad">Remover</button></form></div>`}</li>`)}</ul>
-<h3>Adicionar pessoa</h3><form method="post" action="/equipe/membros"><label>Nome<input name="name" maxlength="120" required></label><label>E-mail que a pessoa usa para entrar<input type="email" name="email" required></label>
-<label>Acesso<select name="role"><option value="staff">Professor</option><option value="admin">Administrador</option></select></label><button class="alt">Adicionar</button></form>
+<div class="row"><p class="soft grow">${m.email === me ? 'Este é o seu acesso.' : ''}</p><a href="${m.email === me ? '/meus-dados' : `/equipe/pessoa/${encodeURIComponent(m.email)}`}">Editar</a></div></li>`)}</ul>
+<h3>Adicionar pessoa</h3><form method="post" action="/equipe/membros">${memberFields()}<button class="alt">Adicionar</button></form>
 <h2>Histórico de fotos</h2><p class="soft">Toda foto trocada fica guardada aqui. Só administradores veem e apagam.</p>
 <ul>${changes.map((h) => html`<li class="card"><div><h3>${h.name}</h3><p class="soft">${h.kind === 'crianca' ? 'Criança' : 'Responsável'}, trocada em ${day(h.at)}</p></div>
 <div class="row"><figure>${pic('historico', { ...h, has_photo: true })}<figcaption>Antes</figcaption></figure>${h.now ? html`<figure>${pic(h.kind, h.now)}<figcaption>Atual</figcaption></figure>` : html`<p class="soft">O cadastro foi excluído pela família.</p>`}</div>

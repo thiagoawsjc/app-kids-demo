@@ -139,6 +139,11 @@ const pages = {
     return () => show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room })), rooms: rooms.sort(byName) }));
   },
   settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
+  async member(email) {
+    const m = email !== myEmail() && await get('staff', email);
+    if (!m) return () => problem('Pessoa não encontrada', 'Ela pode ter saído da equipe. Abra o Gerenciamento de novo.');
+    return () => show('Editar pessoa', v.memberPage({ member: { ...m, email } }));
+  },
   async manage(notice, size) {
     const max = Math.min(Number(size) || 20, 200);
     const [staff, found] = await Promise.all([list('staff'), list('photos', fb.orderBy('at', 'desc'), fb.limit(max + 1))]);
@@ -148,7 +153,7 @@ const pages = {
     remember([...now.values()]);
     const mail = myEmail();
     return () => show('Gerenciamento', v.managePage({ me: mail, notice, more: found.length > max && max < 200 && max + 20,
-      staff: staff.map((m) => ({ ...m, email: m.id })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)),
+      staff: staff.map((m) => ({ ...m, email: m.id, name: m.id === mail ? me.self?.name : m.name })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)),
       changes: changes.map((h) => ({ ...h, at: ms(h.at), now: now.has(h.owner_id) && withPhoto(now.get(h.owner_id)) })) }));
   },
 };
@@ -192,6 +197,7 @@ async function route(path, notice) {
     if (b === 'criancas') return pages.rooms(notice);
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice, c);
+    if (b === 'pessoa' && me.role === 'admin') return pages.member(decodeURIComponent(c));
     return pages.staff(notice);
   }
   if (!me.self) return () => personForm(undefined, 'eu');
@@ -389,8 +395,16 @@ async function submit(path, f) {
       if (!email) throw new Invalid('Confira o e-mail digitado.');
       if (email === myEmail()) throw new Invalid('Você não pode mudar o seu próprio acesso.');
       if (c === 'excluir') await fb.deleteDoc(ref('staff', email));
-      else await fb.setDoc(ref('staff', email), { role: f.role === 'admin' ? 'admin' : 'staff', name: cleanText(f.name) });
-      go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'papel' ? 'Acesso alterado.' : 'Pessoa adicionada à equipe.');
+      else {
+        const name = cleanText(f.name);
+        if (!name) throw new Invalid('Digite o nome.');
+        if (email !== f.old && await get('staff', email)) throw new Invalid('Este e-mail já está na equipe.');
+        const batch = fb.writeBatch(db);
+        batch.set(ref('staff', email), { role: f.role === 'admin' ? 'admin' : 'staff', name });
+        if (f.old && f.old !== email) batch.delete(ref('staff', f.old));
+        await batch.commit();
+      }
+      go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'editar' ? 'Dados salvos.' : 'Pessoa adicionada à equipe.');
     } else if (b === 'fotos') {
       await fb.deleteDoc(ref('photos', c));
       go('/equipe/gerenciar', 'Foto antiga apagada.');

@@ -73,8 +73,9 @@ const pages = {
   },
   rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map(withPhoto), rooms: db.rooms })); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
+  member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   manage(notice) {
-    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin' }, ...db.staff.map((m) => ({ role: 'staff', ...m }))],
+    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))],
       changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
   },
 };
@@ -85,7 +86,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'gerenciar' ? pages.manage() : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -171,7 +172,7 @@ async function submit(path, f) {
   } else if (b === 'criancas') { find(db.children, c).room_id = f.room; save(); return pages.rooms(); }
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
-    db.staff = db.staff.filter((m) => m.email !== email);
+    db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);
     if (email && c !== 'excluir') db.staff.push({ email, name: cleanText(f.name), role: f.role });
     save(); return pages.manage('Equipe atualizada.');
   } else if (b === 'fotos') {
