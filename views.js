@@ -131,6 +131,8 @@ const manageTop = (admin, here, notice, message) => html`${staffNav(admin, 'mana
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
 <button id="abrir" type="button">Abrir a câmera</button><video id="camera" playsinline muted hidden></video><p id="aviso" class="soft" role="status"></p></main>`;
 
+const searchBox = html`<div class="search"><label>Buscar criança<input id="busca" type="search" placeholder="Nome da criança ou dos pais" autocomplete="off"></label><p id="achados" class="soft" role="status" hidden></p></div>`;
+const parentsLine = html`<p class="soft parents" hidden></p>`;
 const roomName = (name) => (name ? `Sala ${name}` : 'Sala a definir');
 // `inside`: crianças que entraram e ainda não saíram, com o nome da sala e o chamado aberto, se houver.
 // `detail` diz a sala de cada criança e o nome de quem confirmou cada leitura.
@@ -146,11 +148,11 @@ export function daySection({ inside, rooms, pickups, detail, open }) {
   const groups = [...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]);
   return html`<div class="facts three"><div>Entraram<strong>${total}</strong></div><div>Já saíram<strong>${left}</strong></div><div>Faltam sair<strong>${inside.length}</strong></div></div>
 <h2>No Kids agora, por sala</h2><ul class="rooms">${groups.filter(([name, list]) => name || list.length).map(([name, list]) => html`<li><strong>${roomName(name)}</strong><span class="${list.length ? '' : 'soft'}">${count(list.length)}</span></li>`)}</ul>
-${groups.filter(([, list]) => list.length).map(([name, list]) => html`<h3>${roomName(name)}</h3><ul>${list.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${c.call && html`<p class="in">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div><a href="/equipe/chamar/${c.id}">Chamar</a></li>`)}</ul>`)}
+${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${parentsLine}${c.call && html`<p class="in">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div><a href="/equipe/chamar/${c.id}">Chamar</a></li>`)}</ul></section>`)}
 <details class="card" ${open ? html`open` : ''}><summary><h2>Movimento de hoje</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
-${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<h3>${roomName(name)}</h3><ul>${kids.map(([child, moves]) => html`<li><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul>`)}</details>`;
+${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" data-name="${child}"><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul></section>`)}</details>`;
 }
-export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div><div id="agora" class="stack">${daySection(day)}</div></main>`;
+export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div>${searchBox}<div id="agora" class="stack">${daySection(day)}</div></main>`;
 
 const REASONS = ['Está chorando e precisa de você', 'Precisa ir ao banheiro ou trocar a fralda', 'Não está se sentindo bem', 'Precisamos falar com você'];
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);
@@ -179,8 +181,8 @@ const count = (n) => (n === 1 ? '1 criança' : `${n || 'Nenhuma'} ${n ? 'crianç
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${manageTop(admin, 'criancas', notice)}
 ${admin && html`<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>`}
 <h2>Salas</h2>${rooms.length ? html`<ul class="rooms">${rooms.map((r) => html`<li><strong>${r.name}</strong><span class="soft">${count(children.filter((c) => c.room_id === r.id).length)}</span>${admin && html`<a href="/equipe/sala/${r.id}">Editar</a>`}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}
-<h2>Crianças</h2>
-${children.map((c) => html`<section class="card"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p></div></div>${foodNote(c.food)}
+<h2>Crianças</h2>${children.length > 0 && searchBox}
+${children.map((c) => html`<section class="card" data-child="${c.id}" data-name="${c.name}"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}</div></div>${foodNote(c.food)}
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room"><option value="">A definir</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label><button class="alt">Salvar sala</button></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 

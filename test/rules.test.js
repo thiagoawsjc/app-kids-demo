@@ -80,7 +80,8 @@ test('equipe vê crianças, nunca CPF completo, e só muda a sala', async () => 
   assert.ok((await fb.getDocs(staff.c('children'))).size >= 1);
   await no(fb.getDoc(staff.d('children', 'davi', 'private', 'dados')));
   await no(fb.getDoc(staff.d('people', ana.uid, 'private', 'dados')));
-  await no(fb.getDocs(staff.c('people')));
+  assert.ok((await fb.getDocs(staff.c('people'))).size >= 1);
+  await no(fb.getDocs(bia.c('people')));
   await no(fb.updateDoc(staff.d('children', 'davi'), { name: 'Outro nome' }));
   await no(fb.updateDoc(staff.d('children', 'davi'), { room: 'nao-existe' }));
   await fb.updateDoc(staff.d('children', 'davi'), { room: 'azul' });

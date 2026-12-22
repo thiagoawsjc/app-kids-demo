@@ -63,8 +63,9 @@ service cloud.firestore {
           && d.can_pickup is bool && (d.can_pickup || !d.is_self) && photo(d.photo, 300000);
       }
       // No primeiro acesso a ficha ainda não existe, e a pessoa precisa poder perguntar por ela.
+      // A equipe lista os responsáveis para buscar a criança pelo nome dos pais.
       allow get: if (verified() && id == me()) || owns() || isStaff();
-      allow list: if owns();
+      allow list: if owns() || isStaff();
       allow create: if verified() && valid();
       allow update: if owns() && valid() && photo_kept(id);
       allow delete: if owns();

@@ -4,6 +4,7 @@ import config from './config.js';
 import { html } from './html.js';
 import * as v from './views.js';
 import * as n from './views-nuvem.js';
+import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
 import { Invalid, listen, photo, qrImage, render, root, setImages } from './tela.js';
@@ -122,6 +123,15 @@ function repeat(seconds, job) {
   setTimeout(again, seconds * 1000);
 }
 // Sala e professor de cada leitura: só são buscados quando alguém abre o movimento do dia.
+const parents = new Map(); // uid da família: nomes para a busca
+const searchBy = (family) => async (ids) => {
+  const uids = new Map(ids.map((id) => [id, family(id)]));
+  await Promise.all([...new Set(uids.values())].filter((uid) => uid && !parents.has(uid)).map(async (uid) => {
+    const people = await list('people', fb.where('uid', '==', uid));
+    parents.set(uid, people.sort((a, b) => b.is_self - a.is_self || byName(a, b)).map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', '));
+  }));
+  return new Map([...uids].map(([id, uid]) => [id, parents.get(uid) || '']));
+};
 async function loadMoves(day) {
   const moves = [...day.pickups.values()];
   const missing = (key, map) => [...new Set(moves.map((k) => k[key]))].filter((id) => !map.has(id));
@@ -138,6 +148,7 @@ function drawDay(day) {
   draft.innerHTML = String(v.daySection(dayData(day)));
   setImages(draft.content, image);
   box.replaceChildren(draft.content);
+  day.search();
 }
 function dayData({ pickups, inside, rooms, calls, open, loaded, kids: known, staff }) {
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
@@ -219,6 +230,9 @@ const pages = {
         day.open = e.target.open;
         if (day.open) loadMoves(day).then(() => drawDay(day)).catch((error) => { e.target.querySelector('[role=status]')?.replaceChildren(explain(error)); });
       }, true);
+      const family = (id) => (day.inside.get(id) || [...day.pickups.values()].find((k) => k.child_id === id))?.uid;
+      day.search = setupSearch(root, searchBy(family));
+      root.querySelector('#busca').addEventListener('input', day.search);
       watchDay(day);
     };
   },
@@ -251,7 +265,9 @@ const pages = {
   },
   async rooms(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
-    return () => show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room })), rooms: rooms.sort(byName) }));
+    const family = (id) => children.find((c) => c.id === id)?.uid;
+    return () => { show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room })), rooms: rooms.sort(byName) }));
+      root.querySelector('#busca')?.addEventListener('input', setupSearch(root, searchBy(family))); };
   },
   settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
   async member(email) {

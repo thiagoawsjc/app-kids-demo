@@ -1,6 +1,7 @@
 // Versão de demonstração: as mesmas telas do app, com os dados guardados só neste navegador.
 import { html } from './html.js';
 import * as v from './views.js';
+import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
@@ -50,6 +51,7 @@ const passInfo = (x) => {
 const callOf = (c) => db.calls.find((k) => k.id === c.id && k.at >= c.inside_at);
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
+const search = () => root.querySelector('#busca')?.addEventListener('input', setupSearch(root, async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')]))));
 const pages = {
   home() {
     if (!db.user) return showLogin();
@@ -61,6 +63,7 @@ const pages = {
   staff(notice) {
     show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, detail: { room: (key) => room(find(db.children, key)), staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c), call: callOf(c) })).filter((c) => c.inside) }));
+    search();
   },
   camera() {
     show('Ler QR Code', v.cameraPage({ admin: true }));
@@ -85,7 +88,7 @@ const pages = {
     const share = root.querySelector('#enviar');
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
-  rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map(withPhoto), rooms: db.rooms })); },
+  rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map(withPhoto), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   manage(notice) {
