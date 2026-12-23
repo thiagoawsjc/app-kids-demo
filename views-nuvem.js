@@ -20,7 +20,7 @@ export const resetPage = ({ message, email }) => html`<main><h1>Trocar a senha</
 <form method="post" action="/senha">${emailField(email)}<button>Receber link</button></form><a href="/entrar">Voltar</a></main>`;
 
 export const verifyPage = ({ email, message, ok }) => html`<main><h1>Confirme seu e-mail</h1>
-<p>Enviamos um link para <strong>${email}</strong>. Abra o e-mail, toque no link e volte aqui.</p><p class="soft">Não achou? Olhe também na caixa de spam.</p>${alert(message, ok)}
+<p>Enviamos um link para <strong>${email}</strong>. Abra o e-mail, toque no link e volte aqui.</p><p class="msg warn">Não achou? Olhe no spam ou no Lixo Eletrônico. No Hotmail e no Outlook ele costuma cair lá. O remetente é noreply@app-kids-df433.firebaseapp.com.</p>${alert(message, ok)}
 <form method="post" action="/confirmado"><button>Já confirmei</button></form>
 <form method="post" action="/reenviar"><button class="alt">Enviar o link de novo</button></form>
 <form method="post" action="/sair"><button class="link">Usar outro e-mail</button></form></main>`;

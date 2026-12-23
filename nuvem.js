@@ -491,11 +491,19 @@ async function access(path, f) {
     if (!email) throw new Invalid('Confira o e-mail digitado.');
     if (path === '/senha') {
       try { await fb.sendPasswordResetEmail(auth, email, { url: site }); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
-      return go('/entrar', 'Se este e-mail tiver conta, o link para trocar a senha chega em alguns minutos.');
+      return go('/entrar', 'Se este e-mail tiver conta, o link para trocar a senha chega em alguns minutos. Olhe também no spam ou no Lixo Eletrônico.');
     }
     if (path === '/entrar') return await fb.signInWithEmailAndPassword(auth, email, f.password);
     if (f.password.length < 8) throw new Invalid('A senha precisa ter 8 letras ou números, ou mais.');
-    const { user } = await fb.createUserWithEmailAndPassword(auth, email, f.password);
+    let user;
+    try { ({ user } = await fb.createUserWithEmailAndPassword(auth, email, f.password)); } catch (e) {
+      if (e.code !== 'auth/email-already-in-use') throw e;
+      // Quem criou a conta e não confirmou o e-mail costuma tentar criar de novo: com a mesma senha, entra e continua de onde parou.
+      try { return await fb.signInWithEmailAndPassword(auth, email, f.password); } catch (again) {
+        if (!['auth/invalid-credential', 'auth/wrong-password'].includes(again.code)) throw again;
+        return enter(n.enterPage, 'Entrar', { email, message: 'Este e-mail já tem conta, mas a senha é outra. Digite a senha que você criou antes ou toque em "Esqueci minha senha".' });
+      }
+    }
     try { await sendLink(user); } catch (e) { enter(n.verifyPage, 'Confirme seu e-mail', { email, message: `Não conseguimos enviar o link agora. ${explain(e)}` }); }
   } catch (e) { enter(...page, { message: explain(e), email: f.email }); }
   return null;
