@@ -1,4 +1,5 @@
 import { html, raw } from './html.js';
+import { TYPES } from './periodo.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, today } from './validate.js';
 
 export const RELATIONS = ['Mãe', 'Pai', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Responsável legal', 'Outro'];
@@ -131,13 +132,18 @@ const staffNav = (admin, here) => html`<nav class="menu">${[
   admin ? ['manage', '/equipe/criancas', 'Gerenciar'] : ['kids', '/equipe/criancas', 'Crianças'], ['me', '/', 'Meu cadastro'],
 ].map(([key, href, label]) => html`<a href="${href}" class="${key}" ${(here === key || (key === 'kids' && here === 'manage')) ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
-const manageTop = (admin, here, notice, message) => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="tabs">${[
-  ['criancas', 'Crianças e salas'], ['gerenciar', 'Equipe'], ['fotos', 'Histórico de fotos'], ['ajustes', 'Ajustes da igreja'],
-].map(([key, label]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>` : html`<h1>Crianças e salas</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
+const manageTop = (admin, here, notice, message, title = 'Crianças e salas') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="tabs">${[
+  ['criancas', 'Crianças e salas'], ['relatorio', 'Relatório'], ['gerenciar', 'Equipe'], ['fotos', 'Histórico de fotos'], ['ajustes', 'Ajustes da igreja'],
+].map(([key, label]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
 <button id="abrir" type="button">Abrir a câmera</button><video id="camera" playsinline muted hidden></video><p id="aviso" class="soft" role="status"></p></main>`;
 
+const times = (n) => (n === 1 ? '1 vez' : `${n} vezes`);
+const visits = (n) => (n === 1 ? '1 presença' : `${n} presenças`);
+const calls = (n) => (n === 1 ? '1 chamado' : `${n} chamados`);
+// Sinal na criança: quantas vezes os pais já foram chamados e em que parte das presenças.
+const calledBadge = (s) => s?.calls > 0 && html`<p><span class="badge called">Pais chamados ${times(s.calls)}${s.visits > 0 && ` (${Math.round((100 * s.first) / s.visits)}% das presenças)`}</span></p>`;
 const searchBox = html`<div class="search"><label>Buscar criança<input id="busca" type="search" placeholder="Nome da criança ou dos pais" autocomplete="off"></label><p id="achados" class="soft" role="status" hidden></p></div>`;
 const parentsLine = html`<p class="soft parents" hidden></p>`;
 const roomName = (name) => (name ? `Sala ${name}` : 'Sala a definir');
@@ -155,11 +161,11 @@ export function daySection({ inside, rooms, pickups, detail, open }) {
   const groups = [...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]);
   return html`<div class="facts three"><div>Entraram<strong>${total}</strong></div><div>Já saíram<strong>${left}</strong></div><div>Faltam sair<strong>${inside.length}</strong></div></div>
 <h2>No Kids agora, por sala</h2><ul class="rooms">${groups.filter(([name, list]) => name || list.length).map(([name, list]) => html`<li><strong>${roomName(name)}</strong><span class="${list.length ? '' : 'soft'}">${count(list.length)}</span></li>`)}</ul>
-${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${parentsLine}${c.call && html`<p class="in">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div><a href="/equipe/chamar/${c.id}">Chamar</a></li>`)}</ul></section>`)}
+${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${parentsLine}${calledBadge(c.stats)}${c.call && html`<p class="in">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div><a href="/equipe/chamar/${c.id}">Chamar</a></li>`)}</ul></section>`)}
 <details class="card" ${open ? html`open` : ''}><summary><h2>Movimento de hoje</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
 ${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" data-name="${child}"><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul></section>`)}</details>`;
 }
-export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div>${searchBox}<div id="agora" class="stack">${daySection(day)}</div></main>`;
+export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div><a class="btn alt" href="/equipe/relatorio">Relatório de presenças</a>${searchBox}<div id="agora" class="stack">${daySection(day)}</div></main>`;
 
 const REASONS = ['Está chorando e precisa de você', 'Precisa ir ao banheiro ou trocar a fralda', 'Não está se sentindo bem', 'Precisamos falar com você'];
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);
@@ -171,7 +177,7 @@ function whatsappButton(phone, text) {
 }
 
 export const callPage = ({ admin, child: c, person: p, call, church, message, sent }) => html`<main>${staffNav(admin, 'now')}<h1>Chamar responsável</h1>${error(message)}
-<div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}</p></div></div>
+<div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}</p>${calledBadge(c.stats)}</div></div>
 <div class="row">${pic('pessoa', p)}<div><h3>${p.name}</h3><p class="soft">${p.relation}, ${formatWhatsapp(p.whatsapp)}</p></div></div>
 ${call && html`<section class="card"><p>${call.reason}</p><p id="visto" class="msg" role="status">${callState(call)}</p>
 <p class="soft">${sent > 0 ? 'A notificação foi enviada ao celular da família. Se ninguém responder, mande também pelo WhatsApp:' : 'O aviso só aparece com o app aberto no celular da família. Mande também pelo WhatsApp:'}</p>
@@ -185,7 +191,7 @@ const recent = (kind, id, name, has_photo, old) => old?.length > 0 && html`<div 
 export const resultPage = ({ pass: p, problem }) => problem
   ? html`<div class="status no" role="alert">Não confirmar</div><main><h1>${problem.title}</h1><p>${problem.text}</p><a class="btn" href="/equipe/camera">Ler outro QR Code</a></main>`
   : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? 'Entrada no Kids' : 'Retirada autorizada'}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
-<div class="facts"><div>Sala<strong>${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${foodNote(p.food)}
+<div class="facts"><div>Sala<strong>${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${calledBadge(p.stats)}${foodNote(p.food)}
 ${recent('crianca', p.child_id, p.child, p.child_photo, p.child_old)}
 <div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
 ${recent('pessoa', p.person_id, p.person, p.person_photo, p.person_old)}
@@ -196,7 +202,7 @@ export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>$
 ${admin && html`<form method="post" action="/equipe/salas"><label>Nova sala<input name="name" maxlength="40" required></label><button class="alt">Adicionar sala</button></form>`}
 <h2>Salas</h2>${rooms.length ? html`<ul class="rooms">${rooms.map((r) => html`<li><strong>${r.name}</strong><span class="soft">${count(children.filter((c) => c.room_id === r.id).length)}</span>${admin && html`<a href="/equipe/sala/${r.id}">Editar</a>`}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}
 <h2>Crianças</h2>${children.length > 0 && searchBox}
-${children.map((c) => html`<section class="card" data-child="${c.id}" data-name="${c.name}"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}</div></div>${foodNote(c.food)}
+${children.map((c) => html`<section class="card" data-child="${c.id}" data-name="${c.name}"><div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}${calledBadge(c.stats)}<a href="/equipe/historico/${c.id}">Ver histórico</a></div></div>${foodNote(c.food)}
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room"><option value="">A definir</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label><button class="alt">Salvar sala</button></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
@@ -218,10 +224,27 @@ export const roomPage = ({ room: r }) => html`<main>${staffNav(true, 'manage')}<
 <form method="post" action="/equipe/salas/${r.id}/excluir" data-confirm="1"><button class="link bad">Remover sala</button></form><a href="/equipe/criancas">Voltar</a></main>`;
 
 export const managePage = ({ me, staff, notice }) => html`<main>${manageTop(true, 'gerenciar', notice)}
-<h2>Quem tem acesso</h2><p class="soft">Para mudar alguém entre Professor e Administrador, toque em Editar. Pode haver mais de um administrador.</p>
+<h2>Quem tem acesso</h2><p class="soft">Para mudar alguém entre Professor e Administrador, toque em Editar. Pode haver mais de um administrador. Os acessos contam cada vez que a pessoa volta a usar o app depois de 30 minutos ou mais.</p>
 <ul>${staff.map((m) => html`<li class="card"><div class="row"><div class="grow"><h3>${m.name || m.email}</h3>${m.name && html`<p class="soft mail">${m.email}</p>`}</div>${badge(m.role)}</div>
+${m.access && html`<p>${m.access.total ? html`<strong>${m.access.month}</strong> ${m.access.month === 1 ? 'acesso' : 'acessos'} neste mês, <strong>${m.access.total}</strong> no total.<br><span class="soft">Último: ${day(m.access.last)}</span>` : 'Nenhum acesso ainda.'}</p>`}
 <div class="row"><p class="soft grow">${m.email === me ? 'Este é o seu acesso.' : ''}</p><a href="${m.email === me ? '/meus-dados' : `/equipe/pessoa/${encodeURIComponent(m.email)}`}">Editar</a></div></li>`)}</ul>
 <h3>Adicionar pessoa</h3><form method="post" action="/equipe/membros">${memberFields()}<button class="alt">Adicionar</button></form></main>`;
+
+const typeTabs = (type, href) => html`<nav class="tabs">${Object.entries(TYPES).map(([key, label]) => html`<a href="${href(key)}" ${key === type ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>`;
+const callList = (list, who) => html`<ul>${list.map((k) => html`<li><strong>${day(k.at)}${who && ` ${k.child}`}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></li>`)}</ul>`;
+export const reportPage = ({ admin, type, offset, label, kids, called }) => html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}
+<h2>Presenças e chamados</h2>${typeTabs(type, (key) => `/equipe/relatorio/${key}`)}
+<div class="row"><a href="/equipe/relatorio/${type}/${offset - 1}">Anterior</a><h3 class="grow center">${label}</h3>${offset < 0 ? html`<a href="/equipe/relatorio/${type}/${offset + 1}">Próximo</a>` : html`<span class="soft">Atual</span>`}</div>
+<div class="facts three"><div>Crianças<strong>${kids.filter((c) => c.visits).length}</strong></div><div>Presenças<strong>${kids.reduce((n, c) => n + c.visits, 0)}</strong></div><div>Chamados<strong>${called.length}</strong></div></div>
+${kids.length ? html`<ul class="rooms">${kids.map((c) => html`<li><a href="/equipe/historico/${c.id}/${type}">${c.name}</a><span>${visits(c.visits)}${c.calls > 0 && `, ${calls(c.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença neste período.</p>`}
+${called.length > 0 && html`<h2>Pais chamados</h2>${callList(called, true)}`}</main>`;
+
+export const historyPage = ({ admin, type, child: c, rows, called }) => html`<main>${staffNav(admin, 'manage')}<h1>Histórico</h1>
+<div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>
+${typeTabs(type, (key) => `/equipe/historico/${c.id}/${key}`)}
+${rows.length ? html`<ul class="rooms">${rows.map((r) => html`<li><strong>${r.label}</strong><span>${visits(r.visits)}${r.calls > 0 && `, ${calls(r.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença ainda.</p>`}
+<h2>Pais chamados</h2>${called.length ? callList(called) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}
+<a href="/equipe/relatorio/${type}">Ver relatório de todas as crianças</a></main>`;
 
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}
 <p class="soft">Toda foto trocada fica guardada aqui. Na retirada, a equipe vê as 4 fotos mais recentes. Só administradores apagam.</p>

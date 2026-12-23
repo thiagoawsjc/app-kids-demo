@@ -45,6 +45,11 @@ service cloud.firestore {
       // Ninguém muda nem remove o próprio acesso: assim sempre sobra um administrador.
       allow update: if isAdmin() && address != email() && validStaff();
       allow delete: if isAdmin() && address != email();
+      // Cada um registra só os próprios acessos ao app, e só o administrador vê as contas.
+      match /accesses/{id} {
+        allow read: if isAdmin();
+        allow create: if isStaff() && address == email() && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+      }
     }
 
     match /rooms/{id} {
@@ -110,7 +115,8 @@ service cloud.firestore {
     match /calls/{id} {
       function valid() {
         let d = request.resource.data; let c = child(id);
-        return d.keys().hasOnly(['uid', 'child', 'reason', 'by', 'by_name', 'at', 'seen_at'])
+        return d.keys().hasOnly(['uid', 'child', 'reason', 'by', 'by_name', 'at', 'seen_at', 'log'])
+          && getAfter(/databases/$(database)/documents/call_log/$(d.log)).data.at == request.time
           && present(c) && d.uid == c.uid && d.child == c.name && text(d.reason, 1, 300) && text(d.by_name, 1, 120)
           && d.by == me() && d.at == request.time && d.seen_at == null;
       }
@@ -119,6 +125,23 @@ service cloud.firestore {
       allow update: if (isStaff() && valid())
         || (owns() && resource.data.seen_at == null && request.resource.data.seen_at == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen_at']));
+      allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
+    }
+
+    // Histórico dos chamados, para os relatórios. Nasce junto com o chamado e ninguém altera.
+    // `first` marca o primeiro chamado de cada presença: é o que entra no percentual.
+    match /call_log/{id} {
+      function valid() {
+        let d = request.resource.data;
+        let path = /databases/$(database)/documents/calls/$(d.child_id);
+        let c = getAfter(path).data;
+        return d.keys().hasOnly(['uid', 'child_id', 'child', 'reason', 'by', 'by_name', 'at', 'first'])
+          && c.log == id && c.at == request.time && d.at == request.time && d.by == me()
+          && d.uid == c.uid && d.child == c.child && d.reason == c.reason && d.by_name == c.by_name
+          && d.first == (!exists(path) || get(path).data.at < child(d.child_id).inside_at);
+      }
+      allow read: if owns() || isStaff();
+      allow create: if isStaff() && valid();
       allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
     }
 

@@ -132,9 +132,28 @@ test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apag
   await no(fb.updateDoc(staff.d('children', 'davi'), { inside_at: null, last_scan: token('entrada1') }));
   await no(confirm(staff, id, ana.uid, {}, { state: false }));
   // chamado: só a equipe chama, só a família responde
-  const call = (u, more) => fb.setDoc(u.d('calls', 'davi'), { uid: ana.uid, child: 'Davi Lima', reason: 'Está chorando', by: u.uid, by_name: 'Prof', at: fb.serverTimestamp(), seen_at: null, ...more });
+let n = 0;
+  const call = (u, more = {}, { log = {}, skip } = {}) => {
+    const key = `log-${n += 1}`;
+    const data = { uid: ana.uid, child: 'Davi Lima', reason: 'Está chorando', by: u.uid, by_name: 'Prof', at: fb.serverTimestamp(), ...more };
+    const b = fb.writeBatch(u.db);
+    b.set(u.d('calls', 'davi'), { ...data, seen_at: null, log: key });
+    if (!skip) b.set(u.d('call_log', key), { ...data, child_id: 'davi', first: true, ...log });
+    return b.commit();
+  };
   await no(call(ana)); await no(call(bia)); await no(call(staff, { uid: bia.uid })); await no(call(staff, { child: 'Outra' }));
+  await no(call(staff, {}, { skip: true })); // todo chamado entra no histórico
+  await no(call(staff, {}, { log: { first: false } }));
+  await no(call(staff, {}, { log: { reason: 'Outro motivo' } }));
   await call(staff);
+  await no(call(staff)); // o segundo da mesma presença não é o primeiro
+  await call(staff, {}, { log: { first: false } });
+  await no(fb.setDoc(staff.d('call_log', 'solto'), { uid: ana.uid, child_id: 'davi', child: 'Davi Lima', reason: 'x', by: staff.uid, by_name: 'Prof', at: fb.serverTimestamp(), first: true }));
+  await no(fb.getDocs(bia.c('call_log')));
+  const logs = (await fb.getDocs(staff.c('call_log'))).docs;
+  assert.equal(logs.length, 2);
+  await no(fb.deleteDoc(staff.d('call_log', logs[0].id)));
+  await no(fb.deleteDoc(ana.d('call_log', logs[0].id)));
   await no(fb.getDoc(bia.d('calls', 'davi')));
   await no(fb.updateDoc(staff.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));
   await no(fb.updateDoc(bia.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));
@@ -142,7 +161,7 @@ test('retirada: só a equipe, uma vez, com registro verdadeiro que ninguém apag
   assert.equal((await fb.getDocs(fb.query(ana.c('calls'), fb.where('uid', '==', ana.uid)))).size, 1);
   await fb.updateDoc(ana.d('calls', 'davi'), { seen_at: fb.serverTimestamp() });
   await no(fb.deleteDoc(ana.d('calls', 'davi')));
-  await call(staff);
+  await call(staff, {}, { log: { first: false } });
   await no(confirm(ana, id, ana.uid));
   await no(confirm(bia, id, ana.uid));
   await no(confirm(staff, id, ana.uid, {}, { log: false }));
@@ -235,4 +254,15 @@ test('pessoa que perdeu a autorização e QR Code vencido não liberam a crianç
   await fb.setDoc(ana.d('passes', token('vence')), pass(ana.uid, { expires_at: later(1500) }));
   await new Promise((r) => { setTimeout(r, 2000); });
   await no(confirm(staff, token('vence'), ana.uid));
+});
+
+test('acessos: cada um registra os próprios, e só o administrador vê', async () => {
+  const at = fb.serverTimestamp();
+  await fb.setDoc(staff.d('staff', 'equipe@x.com', 'accesses', 'a1'), { at });
+  await no(fb.setDoc(staff.d('staff', 'equipe@x.com', 'accesses', 'a2'), { at: later(-864e5) }));
+  await no(fb.setDoc(staff.d('staff', 'admin@x.com', 'accesses', 'a3'), { at }));
+  await no(fb.setDoc(ana.d('staff', 'ana@x.com', 'accesses', 'a4'), { at }));
+  await no(fb.deleteDoc(staff.d('staff', 'equipe@x.com', 'accesses', 'a1')));
+  await no(fb.getDocs(staff.c('staff/equipe@x.com/accesses')));
+  assert.equal((await fb.getCount(admin.c('staff/equipe@x.com/accesses'))).data().count, 1);
 });
