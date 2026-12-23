@@ -6,6 +6,7 @@ import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byChild, byPeriod, period } from './periodo.js';
+import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 const KEY = 'app-kids-demo-1';
@@ -18,7 +19,7 @@ const id = () => Math.random().toString(36).slice(2, 12);
 const find = (list, key) => list.find((x) => x.id === key);
 
 const self = () => db.people.find((p) => p.is_self);
-const room = (c) => find(db.rooms, c.room_id)?.name;
+const roomOf = (c) => { const r = c && roomFor(c.room_id, c.birth, db.rooms); return { room: r?.name, room_icon: r?.icon }; };
 const withPhoto = (x) => ({ ...x, inside: v.isInside(x.inside_at), has_photo: Boolean(x.photo) });
 const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db.settings.banner) });
 
@@ -48,7 +49,7 @@ const passInfo = (x) => {
   const c = find(db.children, x.child_id); const p = find(db.people, x.person_id);
   if (!c || !p) return null;
   const old = (o) => (x.kind === 'retirada' ? db.photos.filter((h) => h.owner_id === o.id).slice(-3).reverse() : []);
-  return { ...x, child_old: old(c), person_old: old(p), child: c.name, birth: c.birth, food: c.food, room: room(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, inside: v.isInside(c.inside_at), can_pickup: p.can_pickup, in_time: x.day === today() };
+  return { ...x, child_old: old(c), person_old: old(p), child: c.name, birth: c.birth, food: c.food, ...roomOf(c), child_photo: Boolean(c.photo), person_photo: Boolean(p.photo), person: p.name, relation: p.relation, cpf: p.cpf, inside: v.isInside(c.inside_at), can_pickup: p.can_pickup, in_time: x.day === today() };
 };
 const statsOf = (key) => {
   const calls = db.call_log.filter((k) => k.child_id === key);
@@ -62,13 +63,13 @@ const pages = {
   home() {
     if (!db.user) return showLogin();
     if (!self()) return personForm(undefined, 'eu');
-    show('Início', v.homePage({ user: { self: self() }, children: db.children.map((c) => ({ ...withPhoto(c), room: room(c) })), people: db.people.map(withPhoto), whatsappEnabled: true, isStaff: true }));
+    show('Início', v.homePage({ user: { self: self() }, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c) })), people: db.people.map(withPhoto), whatsappEnabled: true, isStaff: true }));
     const call = db.children.filter((c) => v.isInside(c.inside_at)).map(callOf).find((k) => k && !k.seen_at);
     if (call) showCall(call, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, detail: { room: (key) => room(find(db.children, key)), staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
-      inside: db.children.map((c) => ({ ...withPhoto(c), room: room(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
+    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+      inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
     search();
   },
   camera() {
@@ -80,7 +81,7 @@ const pages = {
   },
   call(key) {
     const c = find(db.children, key);
-    show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), room: room(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
+    show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
   },
   report(type, back) {
     const kind = TYPES[type] ? type : 'mes';
@@ -100,7 +101,7 @@ const pages = {
   history(key, type) {
     const kind = TYPES[type] ? type : 'mes';
     const called = db.call_log.filter((k) => k.child_id === key).reverse();
-    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called }));
+    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), ...roomOf(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called }));
   },
   room(key) { show('Editar sala', v.roomPage({ room: find(db.rooms, key) })); },
   scan(key) {
@@ -114,7 +115,7 @@ const pages = {
     const share = root.querySelector('#enviar');
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
-  rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
+  rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   manage(notice) {
@@ -177,7 +178,7 @@ async function saveChild(f, key) {
 }
 function example() {
   const [sala, mae, avo, filha] = [id(), id(), id(), id()];
-  db = { ...empty(), user: 'marina@exemplo.com', rooms: [{ id: sala, name: 'Girassol' }],
+  db = { ...empty(), user: 'marina@exemplo.com', rooms: [{ id: sala, name: 'Girassol', icon: 'peixe', from: 3, to: 5 }],
     people: [
       { id: mae, is_self: true, name: 'Marina Souza', relation: 'Mãe', whatsapp: '5511955512345', whatsapp_verified_at: 1, cpf: '11144477735', can_pickup: true, photo: 'mom.jpg' },
       { id: avo, name: 'Antônio Souza', relation: 'Avô', whatsapp: '5511955554321', cpf: '52998224725', can_pickup: true, photo: 'vo.jpg' }],
@@ -213,8 +214,12 @@ async function submit(path, f) {
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);
-    else if (c && name) find(db.rooms, c).name = name;
-    else if (name && !db.rooms.some((r) => r.name === name)) db.rooms.push({ id: id(), name });
+    else {
+      const { problem, data } = readRoom(f, name);
+      if (problem) return show('Sala', v.roomPage({ room: c && { ...f, id: c }, message: problem }));
+      if (c) Object.assign(find(db.rooms, c), data);
+      else if (!db.rooms.some((r) => r.name === name)) db.rooms.push({ id: id(), ...data });
+    }
     save(); return pages.rooms();
   } else if (b === 'chamar') {
     const detail = cleanText(f.detail, 200);

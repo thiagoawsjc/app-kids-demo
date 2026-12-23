@@ -39,12 +39,13 @@ export function calendarSection({ data, label, previous, next, link }) {
   const byDay = new Map(data.days.map((d) => [d.n, d]));
   const open = data.days.at(-1)?.n;
   const service = (s) => `${WEEK[s.week]} ${PARTS[s.part]}`;
-  return html`<div class="row"><a href="${previous}">Anterior</a><h3 class="grow center">${label}</h3>${next ? html`<a href="${next}">Próximo</a>` : html`<span class="soft">Atual</span>`}</div>
+  const turn = (name, d, href) => html`<a class="sym" href="${href}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></a>`;
+  return html`<div class="row">${turn('Anterior', 'M14.5 5l-7 7 7 7', previous)}<h3 class="grow center">${label}</h3>${next ? turn('Próximo', 'M9.5 5l7 7-7 7', next) : html`<span class="sym"></span>`}</div>
 <div class="month">${WEEK.map((w) => html`<abbr title="${w}">${w.slice(0, 3)}</abbr>`)}${Array.from({ length: data.blank }, () => html`<i></i>`)}${Array.from({ length: data.length }, (_, i) => {
     const d = byDay.get(i + 1);
     return d ? html`<button type="button" data-dia="${d.n}" aria-pressed="${String(d.n === open)}" aria-label="Dia ${d.n}, ${kids(d.total)}">${d.n}<strong>${d.total}</strong></button>` : html`<span>${i + 1}</span>`;
   })}</div>
-${open ? html`<p class="soft">O número maior é o total de crianças no dia. Toque no dia para ver cada culto.</p>` : html`<p class="soft">Nenhuma presença neste mês.</p>`}
+${open ? html`<p class="soft">Toque no dia para ver cada culto.</p>` : html`<p class="soft">Nenhuma presença neste mês.</p>`}
 ${data.days.map((d) => { const repeated = d.services.reduce((n, s) => n + s.kids.length, 0) - d.total; return html`<section class="card" data-detalhe="${d.n}" ${d.n === open ? '' : html`hidden`}><h2>${WEEK[d.week]}, ${d.n}/${String(data.month).padStart(2, '0')}: ${kids(d.total)}</h2>
 ${d.services.map((s) => html`<details><summary><h3>${service(s)}: ${kids(s.kids.length)}</h3><span class="soft">Ver nomes</span></summary><ul>${s.kids.map((k) => html`<li>${link ? html`<a href="${link(k.id)}">${k.name}</a>` : k.name}</li>`)}</ul></details>`)}
 ${repeated > 0 && html`<p class="soft">${repeated === 1 ? '1 criança veio' : `${repeated} crianças vieram`} em mais de um culto.</p>`}</section>`; })}

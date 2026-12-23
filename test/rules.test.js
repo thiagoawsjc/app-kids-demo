@@ -106,6 +106,9 @@ test('só administrador mexe na equipe, nas salas e nos ajustes', async () => {
   await no(fb.setDoc(staff.d('staff', 'equipe@x.com'), { role: 'admin' }));
   await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde' });
   await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde claro' });
+  await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde', icon: 'leao', from: 3, to: 5 });
+  await fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde', icon: null, from: null, to: null });
+  for (const x of [{ from: 18 }, { to: '5' }, { icon: '<b>' }, { cor: 'azul' }]) await no(fb.setDoc(admin.d('rooms', 'verde'), { name: 'Verde', ...x }));
   await fb.deleteDoc(admin.d('rooms', 'verde'));
   await fb.setDoc(admin.d('config', 'church'), { church_name: 'Kids', version: 1 });
 });

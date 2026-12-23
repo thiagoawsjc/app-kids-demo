@@ -54,12 +54,14 @@ export function listen(go, submit) {
     const link = e.target.closest('a[href^="/"]');
     if (link) { e.preventDefault(); go(link.getAttribute('href')); }
   });
+  root.addEventListener('change', (e) => { if (e.target.matches('[data-auto]')) e.target.form.requestSubmit(); });
   root.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
-    const button = e.submitter || form.querySelector('button:not([type=button])');
+    const button = e.submitter || form.querySelector('button:not([type=button])') || {}; // a sala da criança salva sozinha, sem botão
     if (form.dataset.confirm) {
-      button.textContent = 'Toque de novo para confirmar';
+      button.textContent = button.matches('.sym') ? 'Excluir?' : 'Toque de novo para confirmar';
+      button.classList.add('sure');
       delete form.dataset.confirm;
       return;
     }

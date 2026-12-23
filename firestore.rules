@@ -52,9 +52,16 @@ service cloud.firestore {
       }
     }
 
+    // Idade de 0 a 17 anos; o ícone é um dos desenhos de salas.js.
     match /rooms/{id} {
+      function age(v) { return v == null || (v is int && v >= 0 && v <= 17); }
+      function validRoom() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['name', 'icon', 'from', 'to']) && text(d.name, 1, 40) && age(d.get('from', null)) && age(d.get('to', null))
+          && (d.get('icon', null) == null || (d.icon is string && d.icon.matches('[a-z]{1,20}')));
+      }
       allow read: if verified();
-      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['name']) && text(request.resource.data.name, 1, 40);
+      allow create, update: if isAdmin() && validRoom();
       allow delete: if isAdmin();
     }
 
