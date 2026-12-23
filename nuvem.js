@@ -9,6 +9,7 @@ import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
 import { Invalid, listen, photo, qrImage, render, root, setImages } from './tela.js';
+import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byChild, byPeriod, period } from './periodo.js';
 import { cleanEmail, cleanText, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -310,6 +311,13 @@ const pages = {
     const called = calls.map(times).sort((a, b) => b.at - a.at);
     return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, kids: byChild(moves.filter((k) => k.kind === 'entrada'), calls), called }));
   },
+  async calendar(back) {
+    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
+    const p = period('mes', Date.now(), offset);
+    const moves = await list('pickups', fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end)));
+    const data = monthData(p.start, moves.filter((k) => k.kind === 'entrada').map(times));
+    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', offset, label: p.label, data })); setupCalendar(root); };
+  },
   async history(id, type) {
     const kind = TYPES[type] ? type : 'mes';
     const child = fb.where('child_id', '==', id);
@@ -402,6 +410,7 @@ async function route(path, notice) {
     if (b === 'criancas') return pages.rooms(notice);
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'camera') return pages.camera();
+    if (b === 'calendario') return pages.calendar(c);
     if (b === 'relatorio') return pages.report(c, d);
     if (b === 'historico') return pages.history(c, d);
     if (b === 'chamar') return pages.call(c);

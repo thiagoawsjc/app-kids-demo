@@ -4,6 +4,7 @@ import * as v from './views.js';
 import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
+import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byChild, byPeriod, period } from './periodo.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -89,6 +90,13 @@ const pages = {
     const called = within(db.call_log).reverse();
     show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, kids: byChild(within(db.pickups).filter((k) => k.kind === 'entrada'), called), called }));
   },
+  calendar(back) {
+    const offset = Math.min(0, Number(back) || 0);
+    const p = period('mes', Date.now(), offset);
+    const entries = db.pickups.filter((k) => k.kind === 'entrada' && k.at >= p.start && k.at < p.end).map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
+    show('Calendário', v.calendarPage({ admin: true, offset, label: p.label, data: monthData(p.start, entries) }));
+    setupCalendar(root);
+  },
   history(key, type) {
     const kind = TYPES[type] ? type : 'mes';
     const called = db.call_log.filter((k) => k.child_id === key).reverse();
@@ -123,7 +131,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 

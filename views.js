@@ -1,4 +1,5 @@
 import { html, raw } from './html.js';
+import { calendarSection } from './calendario.js';
 import { TYPES } from './periodo.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, today } from './validate.js';
 
@@ -133,7 +134,7 @@ const staffNav = (admin, here) => html`<nav class="menu">${[
 ].map(([key, href, label]) => html`<a href="${href}" class="${key}" ${(here === key || (key === 'kids' && here === 'manage')) ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
 const manageTop = (admin, here, notice, message, title = 'Crianças e salas') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="tabs">${[
-  ['criancas', 'Crianças e salas'], ['relatorio', 'Relatório'], ['gerenciar', 'Equipe'], ['fotos', 'Histórico de fotos'], ['ajustes', 'Ajustes da igreja'],
+  ['criancas', 'Crianças e salas'], ['calendario', 'Calendário'], ['relatorio', 'Relatório'], ['gerenciar', 'Equipe'], ['fotos', 'Histórico de fotos'], ['ajustes', 'Ajustes da igreja'],
 ].map(([key, label]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
@@ -165,7 +166,7 @@ ${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section c
 <details class="card" ${open ? html`open` : ''}><summary><h2>Movimento de hoje</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
 ${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3>${roomName(name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" data-name="${child}"><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul></section>`)}</details>`;
 }
-export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div><a class="btn alt" href="/equipe/relatorio">Relatório de presenças</a>${searchBox}<div id="agora" class="stack">${daySection(day)}</div></main>`;
+export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div><h1>Resumo de hoje</h1><p class="soft">Atualiza sozinho.</p></div><div class="two"><a class="btn alt" href="/equipe/calendario">Calendário</a><a class="btn alt" href="/equipe/relatorio">Relatório de presenças</a></div>${searchBox}<div id="agora" class="stack">${daySection(day)}</div></main>`;
 
 const REASONS = ['Está chorando e precisa de você', 'Precisa ir ao banheiro ou trocar a fralda', 'Não está se sentindo bem', 'Precisamos falar com você'];
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);
@@ -238,6 +239,9 @@ export const reportPage = ({ admin, type, offset, label, kids, called }) => html
 <div class="facts three"><div>Crianças<strong>${kids.filter((c) => c.visits).length}</strong></div><div>Presenças<strong>${kids.reduce((n, c) => n + c.visits, 0)}</strong></div><div>Chamados<strong>${called.length}</strong></div></div>
 ${kids.length ? html`<ul class="rooms">${kids.map((c) => html`<li><a href="/equipe/historico/${c.id}/${type}">${c.name}</a><span>${visits(c.visits)}${c.calls > 0 && `, ${calls(c.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença neste período.</p>`}
 ${called.length > 0 && html`<h2>Pais chamados</h2>${callList(called, true)}`}</main>`;
+
+export const calendarPage = ({ admin, offset, label, data }) => html`<main>${manageTop(admin, 'calendario', null, null, 'Calendário')}
+${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < 0 && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}` })}</main>`;
 
 export const historyPage = ({ admin, type, child: c, rows, called }) => html`<main>${staffNav(admin, 'manage')}<h1>Histórico</h1>
 <div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>
