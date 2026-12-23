@@ -87,7 +87,13 @@ ${!id && html`<label class="check"><input type="checkbox" name="consent" value="
 <button>Salvar</button></form>
 ${id && html`<form method="post" action="/filhos/${id}/excluir" data-confirm="Excluir o cadastro desta criança?"><button class="link bad">Excluir criança</button></form>`}</main>`;
 
-export const homePage = ({ user, children, people, whatsappEnabled, isStaff, notice }) => {
+const PUSH = {
+  desligado: html`<form method="post" action="/avisos" class="card"><p><strong>Receba um aviso se o Kids precisar de você</strong><br><span class="soft">Chega neste celular mesmo com o app fechado.</span></p><button>Ativar avisos</button></form>`,
+  bloqueado: html`<p class="msg warn">Os avisos do Kids estão bloqueados neste celular. Para receber, libere as notificações deste site nas configurações do navegador.</p>`,
+  instalar: html`<p class="msg warn">Para receber avisos do Kids no iPhone, instale o app: abra no Safari, toque em Compartilhar e em "Adicionar à Tela de Início". Depois abra pelo ícone.</p>`,
+  ligado: html`<p class="soft">Avisos do Kids ativados neste celular.</p>`,
+};
+export const homePage = ({ user, children, people, whatsappEnabled, isStaff, notice, push }) => {
   const pickers = people.filter((p) => p.can_pickup && p.has_photo);
   return html`<main>${notice && html`<p class="msg" role="status">${notice}</p>`}
 ${isStaff && html`<a class="btn dark" href="/equipe">Abrir área da equipe</a>`}
@@ -97,6 +103,7 @@ ${children.map((c) => html`<section class="card"><div class="row">${pic('crianca
 ${!c.has_photo ? html`<p class="msg warn">Falta a foto. Toque em Editar para colocar e liberar o QR Code.</p>` : html`<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
 ${c.inside ? html`<label>Quem vai retirar hoje?<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>Gerar QR Code de retirada</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>Gerar QR Code de entrada</button>`}</form>`}</section>`)}
 <a class="btn ${children.length ? 'alt' : ''}" href="/filhos/novo">${children.length ? 'Cadastrar outra criança' : 'Cadastrar criança'}</a>
+${children.length > 0 && PUSH[push]}
 <h2>Mãe e responsáveis</h2>
 ${!people.some((p) => p.relation === 'Mãe') && html`<a class="msg warn" href="/responsaveis/novo/mae">Falta cadastrar a mãe. Toque aqui para cadastrar.</a>`}
 <ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div><a href="${p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`}">Editar</a></li>`)}</ul>
@@ -163,11 +170,11 @@ function whatsappButton(phone, text) {
   return html`<a class="btn" target="_blank" rel="noopener" href="${href}">${mobile ? 'Abrir WhatsApp com a mensagem pronta' : 'Abrir WhatsApp Web com a mensagem pronta'}</a>`;
 }
 
-export const callPage = ({ admin, child: c, person: p, call, church, message }) => html`<main>${staffNav(admin, 'now')}<h1>Chamar responsável</h1>${error(message)}
+export const callPage = ({ admin, child: c, person: p, call, church, message, sent }) => html`<main>${staffNav(admin, 'now')}<h1>Chamar responsável</h1>${error(message)}
 <div class="row">${pic('crianca', c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}</p></div></div>
 <div class="row">${pic('pessoa', p)}<div><h3>${p.name}</h3><p class="soft">${p.relation}, ${formatWhatsapp(p.whatsapp)}</p></div></div>
 ${call && html`<section class="card"><p>${call.reason}</p><p id="visto" class="msg" role="status">${callState(call)}</p>
-<p class="soft">O aviso só aparece com o app aberto no celular da família. Mande também pelo WhatsApp:</p>
+<p class="soft">${sent > 0 ? 'A notificação foi enviada ao celular da família. Se ninguém responder, mande também pelo WhatsApp:' : 'O aviso só aparece com o app aberto no celular da família. Mande também pelo WhatsApp:'}</p>
 ${whatsappButton(p.whatsapp, `Olá, ${p.name.split(' ')[0]}! Aqui é do Kids (${church}). Precisamos de você por causa de ${c.name}${c.room ? ` (sala ${c.room})` : ''}. Motivo: ${call.reason}. Por favor, venha até o Kids.`)}</section>`}
 <form method="post" action="/equipe/chamar/${c.id}"><label>Motivo<select name="reason">${REASONS.map((r) => html`<option>${r}</option>`)}</select></label><label>Detalhe (se quiser)<input name="detail" maxlength="200"></label>
 <button class="${call ? 'alt' : ''}">${call ? 'Chamar de novo' : 'Chamar'}</button></form><a href="/equipe">Voltar</a></main>`;

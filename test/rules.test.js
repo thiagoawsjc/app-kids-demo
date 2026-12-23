@@ -201,6 +201,19 @@ test('cadastro antigo sem foto não gera QR Code', async () => {
   await no(fb.setDoc(ana.d('passes', token('antigo')), pass(ana.uid, { child_id: 'antigo' })));
   await fb.updateDoc(ana.d('children', 'antigo'), { photo: NEW });
 });
+test('aparelho para avisos: a família cadastra o seu, a equipe lê e outra família não', async () => {
+  const device = (u, more) => ({ uid: u.uid, endpoint: 'https://fcm.googleapis.com/fcm/send/abc', at: fb.serverTimestamp(), ...more });
+  await fb.setDoc(ana.d('devices', 'a1'), device(ana));
+  await fb.setDoc(ana.d('devices', 'a1'), device(ana));
+  await no(fb.setDoc(bia.d('devices', 'a1'), device(bia)));
+  await no(fb.setDoc(bia.d('devices', 'b1'), device(ana)));
+  await no(fb.setDoc(ana.d('devices', 'a2'), device(ana, { endpoint: 'http://site-qualquer.com/abc' })));
+  await no(fb.setDoc(fake.d('devices', 'f1'), device(fake)));
+  await no(fb.getDocs(fb.query(bia.c('devices'), fb.where('uid', '==', ana.uid))));
+  await no(fb.deleteDoc(bia.d('devices', 'a1')));
+  assert.equal((await fb.getDocs(fb.query(staff.c('devices'), fb.where('uid', '==', ana.uid)))).size, 1);
+  await fb.deleteDoc(staff.d('devices', 'a1'));
+});
 test('entrada esquecida há mais de 12 horas não impede a próxima', async () => {
   await fb.setDoc(ana.d('children', 'bento'), child(ana.uid, { name: 'Bento Lima' }));
   await no(fb.setDoc(ana.d('children', 'novo'), child(ana.uid, { inside_at: fb.serverTimestamp() })));

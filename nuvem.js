@@ -4,6 +4,7 @@ import config from './config.js';
 import { html } from './html.js';
 import * as v from './views.js';
 import * as n from './views-nuvem.js';
+import { setupPush } from './avisos.js';
 import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
@@ -188,13 +189,19 @@ async function checkCalls() {
   } catch { /* sem internet: tenta na próxima */ }
 }
 setInterval(checkCalls, 20000);
+const push = setupPush(config.aviso, {
+  save: (id, endpoint) => fb.setDoc(ref('devices', id), { uid: auth.currentUser.uid, endpoint, at: fb.serverTimestamp() }),
+  remove: (id) => fb.deleteDoc(ref('devices', id)),
+  called: () => { kidsInside = true; checkCalls(); },
+});
+let sent = {}; // último chamado feito neste aparelho: criança e quantos celulares receberam
 
 const pages = {
   async home(notice) {
-    const [children, people, rooms] = await Promise.all([mine('children'), mine('people'), list('rooms')]);
+    const [children, people, rooms, alerts] = await Promise.all([mine('children'), mine('people'), list('rooms'), push.state()]);
     kidsInside = children.some((c) => presence(c).inside);
     if (kidsInside) checkCalls();
-    return () => show('Início', v.homePage({ user: { self: me.self }, notice, isStaff: Boolean(me.role),
+    return () => show('Início', v.homePage({ user: { self: me.self }, notice, push: alerts, isStaff: Boolean(me.role),
       children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), room: rooms.find((r) => r.id === c.room)?.name })),
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
@@ -250,7 +257,7 @@ const pages = {
     if (!p || !presence(c).inside) return () => problem('Esta criança não está no Kids', 'Só dá para chamar o responsável entre a entrada e a retirada.');
     const now = call && call.at.toMillis() >= ms(c.inside_at) && callTimes(call);
     return () => {
-      show('Chamar responsável', v.callPage({ admin: me.role === 'admin', church: brand.church_name, child: { ...remember([c])[0], room: rooms.find((r) => r.id === c.room)?.name }, person: remember([p])[0], call: now }));
+      show('Chamar responsável', v.callPage({ admin: me.role === 'admin', church: brand.church_name, child: { ...remember([c])[0], room: rooms.find((r) => r.id === c.room)?.name }, person: remember([p])[0], call: now, sent: sent.child === id && sent.count }));
       if (now && !now.seen_at) watchCall(id);
     };
   },
@@ -324,6 +331,7 @@ async function route(path, notice) {
   if (!me) {
     const [self, staff] = await Promise.all([get('people', user.uid), get('staff', myEmail())]);
     me = { self, role: staff?.role };
+    push.sync().catch(() => {});
   }
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
@@ -459,8 +467,9 @@ async function deleteAccount() {
   const user = auth.currentUser;
   if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 240000) throw new Invalid('Por segurança, saia, entre de novo e exclua a conta em seguida.');
   await eraseHistory();
-  const [children, people] = await Promise.all([mine('children'), mine('people')]);
-  await Promise.all([...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
+  await push.stop().catch(() => {});
+  const [children, people, devices] = await Promise.all([mine('children'), mine('people'), mine('devices')]);
+  await Promise.all([...devices.map((x) => fb.deleteDoc(ref('devices', x.id))), ...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
   await fb.deleteUser(user);
   go('/entrar', 'Sua conta e os dados foram excluídos.');
 }
@@ -513,7 +522,8 @@ async function submit(path, f) {
   const [, a, b, c, d] = path.split('/');
   try {
     if (['/google', '/entrar', '/criar', '/senha'].includes(path)) await access(path, f);
-    else if (path === '/sair') await fb.signOut(auth);
+    else if (path === '/sair') { await push.stop().catch(() => {}); await fb.signOut(auth); }
+    else if (path === '/avisos') go('/', await push.enable() ? 'Avisos ativados neste celular.' : 'Os avisos não foram ativados. Você pode tentar de novo quando quiser.');
     else if (path === '/confirmado') {
       if (!await checkVerified()) enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message: 'Ainda não recebemos a confirmação. Toque no link que está no e-mail.' });
     } else if (path === '/reenviar') {
@@ -547,6 +557,7 @@ async function submit(path, f) {
       const child = await get('children', c);
       const detail = cleanText(f.detail, 200);
       await fb.setDoc(ref('calls', c), { uid: child.uid, child: child.name, reason: detail ? `${f.reason}. ${detail}` : f.reason, by: auth.currentUser.uid, by_name: me.self?.name || 'Equipe', at: fb.serverTimestamp(), seen_at: null });
+      sent = { child: c, count: await auth.currentUser.getIdToken().then((token) => push.send(c, token)).catch(() => null) };
       go(`/equipe/chamar/${c}`);
     } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); go('/equipe/criancas', 'Sala salva.'); }
     else if (b === 'membros') {

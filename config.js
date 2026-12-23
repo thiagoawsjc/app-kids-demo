@@ -6,4 +6,5 @@ export default {
   projectId: 'app-kids-df433',
   appId: '1:995357236994:web:7a0a093416b5785ac6ec1b',
   google: true,
+  aviso: null, // endereço do Worker que envia as notificações (aviso/worker.js)
 };
