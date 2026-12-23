@@ -37,7 +37,7 @@ export function layout({ settings: s, user, title, body, login, bare, role, scri
   return `<!doctype html>${html`<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} | ${s.church_name}</title><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/marca/fundo.css?v=${s.version}">
 ${scripts.map((src) => html`<script src="${src}" defer></script>`)}</head><body class="${login ? 'login' : ''}">
-${!bare && html`<header class="banner"><div class="top">${logo(s)}${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}<span>Oi, ${user.self.name.split(' ')[0]}${badge(role)}</span></a>`}</div></header>`}
+${!bare && html`<header class="banner"><div class="top">${logo(s)}<div class="side">${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}<span>Oi, ${user.self.name.split(' ')[0]}${badge(role)}</span></a>`}<div class="letra" role="group" aria-label="Tamanho da letra"><button type="button" data-letra="-1" aria-label="Diminuir a letra"><span>A−</span></button><button type="button" data-letra="1" aria-label="Aumentar a letra"><span>A+</span></button></div></div></div></header>`}
 ${body}</body></html>`}`;
 }
 
