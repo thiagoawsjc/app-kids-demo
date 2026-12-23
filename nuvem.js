@@ -53,7 +53,7 @@ function show(title, body, extra = {}) {
   render({ settings: settings(), me: self, role: me?.role, title, body, banner: brand.banner, image, ...extra });
 }
 const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
-const enter = (page, title, data = {}) => show(title, page({ google: config.google, ...data }), { login: true });
+const enter = (page, title, data = {}) => show(title, page({ google: config.google, canSave: 'PasswordCredential' in window, ...data }), { login: true });
 const problem = (title, text) => show(title, v.messagePage({ title, text }));
 
 const MESSAGES = {
@@ -79,6 +79,19 @@ const explain = (e) => {
   if (!MESSAGES[e.code]) console.error(e.code || e);
   return MESSAGES[e.code] || 'Algo deu errado. Tente de novo.';
 };
+
+// A equipe entra de novo a cada dia. O dia guardado é o do relógio deste aparelho, para um relógio errado não prender ninguém fora.
+const LOGIN_DAY = 'kids-dia-do-login';
+const expired = () => Boolean(me?.role) && localStorage.getItem(LOGIN_DAY) !== today();
+// Só encerra o login: os avisos da família continuam chegando neste aparelho.
+async function endDay() {
+  flash = 'Começou um novo dia. Entre de novo para continuar.';
+  await fb.signOut(auth);
+}
+// O próprio navegador pergunta e guarda a senha. O app não fica com ela.
+function savePassword(id, password) {
+  try { navigator.credentials.store(new PasswordCredential({ id, password })).catch(() => {}); } catch { /* o navegador não guarda senhas */ }
+}
 
 // ---- Telas ----
 const editable = (p, secret) => p && withPhoto({ ...p, ...secret, id: p.id, cpf: v.fields.cpf(secret?.cpf || ''), ...(p.whatsapp && { whatsapp: v.fields.whatsapp(p.whatsapp) }) });
@@ -325,6 +338,7 @@ async function route(path, notice) {
     const [self, staff] = await Promise.all([get('people', user.uid), get('staff', myEmail())]);
     me = { self, role: staff?.role };
   }
+  if (expired()) { await endDay(); return () => {}; }
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
     if (b === 'ler') return pages.scan(c);
@@ -486,6 +500,7 @@ async function checkVerified() {
 async function access(path, f) {
   const email = cleanEmail(f.email);
   const page = { '/criar': [n.createPage, 'Criar conta'], '/senha': [n.resetPage, 'Trocar a senha'] }[path] || [n.enterPage, 'Entrar'];
+  localStorage.setItem(LOGIN_DAY, today());
   try {
     if (path === '/google') return await fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
     if (!email) throw new Invalid('Confira o e-mail digitado.');
@@ -493,7 +508,11 @@ async function access(path, f) {
       try { await fb.sendPasswordResetEmail(auth, email, { url: site }); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }
       return go('/entrar', 'Se este e-mail tiver conta, o link para trocar a senha chega em alguns minutos. Olhe também no spam ou no Lixo Eletrônico.');
     }
-    if (path === '/entrar') return await fb.signInWithEmailAndPassword(auth, email, f.password);
+    if (path === '/entrar') {
+      await fb.signInWithEmailAndPassword(auth, email, f.password);
+      if (f.save) savePassword(email, f.password);
+      return null;
+    }
     if (f.password.length < 8) throw new Invalid('A senha precisa ter 8 letras ou números, ou mais.');
     let user;
     try { ({ user } = await fb.createUserWithEmailAndPassword(auth, email, f.password)); } catch (e) {
@@ -580,6 +599,7 @@ listen(go, submit);
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !auth.currentUser) return;
+  if (expired()) { endDay(); return; }
   checkCalls();
   if (!auth.currentUser.emailVerified) checkVerified().catch(() => {});
   else if (/^#?\/?$|^#\/passe\//.test(location.hash)) open(); // a equipe pode ter lido o QR Code enquanto o app estava fechado
