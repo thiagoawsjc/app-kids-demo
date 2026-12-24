@@ -71,7 +71,7 @@ const pages = {
     if (!self()) return personForm(undefined, 'eu');
     show('Início', v.homePage({ user: { self: self() }, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c) })), people: db.people.map(withPhoto), whatsappEnabled: true, isStaff: true }));
     const call = db.children.filter((c) => v.isInside(c.inside_at)).map(callOf).find((k) => k && !k.seen_at);
-    if (call) showCall(call, () => { call.seen_at = Date.now(); save(); });
+    if (call) showCall({ ...call, photo: find(db.children, call.id)?.photo }, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
     show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),

@@ -234,7 +234,12 @@ async function checkCalls() {
   if (document.hidden || !kidsInside || !me?.self) return;
   try {
     const call = (await mine('calls')).find((k) => !k.seen_at && v.isInside(ms(k.at)));
-    if (call) showCall(callTimes(call), () => fb.updateDoc(ref('calls', call.id), { seen_at: fb.serverTimestamp() }));
+    if (!call || document.querySelector('dialog.call')) return;
+    const { photo: face } = await get('children', call.id).catch(() => null) || {};
+    showCall({ ...callTimes(call), photo: isImage(face) && face }, async () => {
+      await fb.updateDoc(ref('calls', call.id), { seen_at: fb.serverTimestamp() });
+      push.quiet();
+    });
   } catch { /* sem internet: tenta na próxima */ }
 }
 setInterval(checkCalls, 20000);

@@ -9,7 +9,7 @@ export async function saveNotice(title, body) {
 }
 
 export function setupPush(server, { save, remove, called }) {
-  if (!server) return { state: async () => null, sync: async () => {}, stop: async () => {}, send: async () => null };
+  if (!server) return { state: async () => null, sync: async () => {}, stop: async () => {}, quiet: async () => {}, send: async () => null };
   if (supported) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'chamado') called(); });
@@ -64,6 +64,8 @@ export function setupPush(server, { save, remove, called }) {
       return true;
     },
     sync,
+    // Quem já respondeu não precisa mais da notificação: tirá-la também para as repetições (sw.js).
+    async quiet() { try { (await (await navigator.serviceWorker.getRegistration())?.getNotifications({ tag: 'chamado' }))?.forEach((x) => x.close()); } catch { /* sem notificações aqui */ } },
     async stop() {
       const sub = await current();
       if (!sub) return;
