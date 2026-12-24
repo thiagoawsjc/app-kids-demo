@@ -22,6 +22,9 @@ export function readEvent(f, events, id) {
 export const eventOf = (entry, events) => events.filter((e) => entry >= opens(e) && entry < at(e.day, e.to))
   .sort((a, b) => Math.abs(entry - eventStart(a)) - Math.abs(entry - eventStart(b)))[0];
 
+// O próximo culto que ainda vai abrir a entrada hoje ou depois.
+export const nextEvent = (now, events) => events.find((e) => opens(e) > now);
+
 // Junta cada entrada com a saída que veio depois. `out` fica null enquanto a criança não saiu.
 export function presences(moves) {
   const open = new Map();

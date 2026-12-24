@@ -111,10 +111,14 @@ const pages = {
   },
   call(key) {
     const c = find(db.children, key);
+    const closed = v.noCallEvent(eventList(db.settings.events), c.inside_at);
+    if (closed) return show('Chamar responsável', v.noEventPage({ problem: closed, admin: true, title: 'Chamar responsável', up: '/equipe', back: `chamar~${key}` }));
     show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
   },
   manual(kind, key) {
     const c = find(db.children, key);
+    const closed = kind === 'entrada' && v.noEvent(eventList(db.settings.events));
+    if (closed) return show('Dar entrada', v.noEventPage({ problem: closed, admin: true, title: 'Dar entrada', up: '/equipe/criancas', back: `entrada~${key}` }));
     show(kind === 'entrada' ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...withPhoto(c), ...roomOf(c) }, people: db.people.filter((p) => p.can_pickup) }));
   },
   day(date) { show('Resumo do dia', v.pastPage({ admin: true, day: date, rooms: db.rooms, list: sessionsIn(dayStart(date), dayStart(date) + 864e5, true) })); setupDay(); },
@@ -125,7 +129,7 @@ const pages = {
     show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessionsIn(p.start, p.end) }));
   },
   event(key, edit) {
-    if (key === 'novo') return show('Novo culto', v.eventForm({}));
+    if (key === 'novo') return show('Novo culto', v.eventForm(v.backTo(edit) ? { event: v.eventNow(), back: edit } : {}));
     const events = eventList(db.settings.events);
     const event = events.find((e) => e.id === key);
     if (edit) return show('Editar culto', v.eventForm({ event }));
@@ -147,7 +151,7 @@ const pages = {
   scan(key) {
     const x = find(db.passes, key); const p = x && passInfo(x);
     const last = p && todays(p.child_id).filter((k) => k.kind !== 'entrada').at(-1);
-    show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, last) }), { bare: true });
+    show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, eventList(db.settings.events), last), admin: true }), { bare: true });
   },
   pass(key) {
     const p = passInfo(find(db.passes, key));
@@ -167,7 +171,7 @@ const pages = {
     const p = period('mes', Date.now(), offset);
     const parent = `${self().name} (${self().relation.toLowerCase()})`;
     const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, id: k.at, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at, inside: v.isInside(find(db.children, k.child_id)?.inside_at) }; }).filter((k) => k.child).reverse();
-    show('Chamados', v.callsPage({ offset, label: p.label, called, who, notice }));
+    show('Chamados', v.callsPage({ offset, label: p.label, called, moves: moves(), events: eventList(db.settings.events), who, notice }));
   },
   manage(notice) {
     show('Gerenciamento', v.managePage({ me: db.user, notice, types: typeList(db.settings.types), staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
@@ -261,7 +265,7 @@ async function submit(path, f) {
   } else if (a === 'filhos') { if (c !== 'excluir') return saveChild(f, b); db.children = db.children.filter((x) => x.id !== b); }
   else if (b === 'confirmar') {
     const x = find(db.passes, c); const p = x && passInfo(x);
-    if (v.scanProblem(p)) return pages.scan(c);
+    if (v.scanProblem(p, eventList(db.settings.events))) return pages.scan(c);
     x.used_at = Date.now();
     find(db.children, x.child_id).inside_at = p.kind === 'entrada' ? x.used_at : null;
     db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
@@ -314,9 +318,10 @@ async function submit(path, f) {
   } else if (b === 'cultos') {
     const key = c || id();
     const { problem, data } = d === 'excluir' ? { data: null } : readEvent(f, eventList(db.settings.events), key);
-    if (problem) return show('Culto', v.eventForm({ event: { ...f, id: c }, message: problem }));
+    if (problem) return show('Culto', v.eventForm({ event: { ...f, id: c }, message: problem, back: f.back }));
     db.settings.events = { ...db.settings.events, [key]: data };
-    save(); return data ? pages.event(key) : pages.calendar();
+    save(); if (v.backTo(f.back)) { const [page, x] = f.back.split('~'); return page === 'ler' ? pages.scan(x) : page === 'chamar' ? pages.call(x) : pages.manual('entrada', x); }
+    return data ? pages.event(key) : pages.calendar();
   } else if (b === 'periodos') {
     const index = c ? Number(c) : -1;
     const { problem, data } = d === 'excluir' ? withoutPart(index) : readPart(f, index);

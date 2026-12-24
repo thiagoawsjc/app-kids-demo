@@ -1,10 +1,11 @@
 import { html, raw } from './html.js';
 import { SKILLS } from './acessos.js';
 import { calendarSection, inOut } from './calendario.js';
-import { eventStart, eventTotals, presences, totals } from './cultos.js';
+import { eventOf, eventStart, eventTotals, nextEvent, opens, presences, totals } from './cultos.js';
 import { TYPES, period } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
+import { callsByEvent } from './relatorio.js';
 import { OUTSIDE, THEMES, options, partEnd, partHours, partNow, partOf, required } from './opcoes.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
@@ -14,14 +15,25 @@ export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America
 export const isInside = (at) => Boolean(at) && Date.now() - at < 12 * 3600e3;
 const isEntry = (p) => p.kind === 'entrada';
 
+// Só entra quem chega de 1 hora antes até o fim de um culto cadastrado. A saída nunca depende disso.
+export function noEvent(events, now = Date.now()) {
+  if (eventOf(now, events)) return null;
+  const next = nextEvent(now, events);
+  return { title: t('erro_sem_culto'), text: t('erro_sem_culto_texto'), next: next && `Próximo culto: ${next.name}, ${eventWhen(next)}. A entrada abre às ${time(opens(next))}.`, create: true };
+}
+// Chamar os pais segue a mesma regra, mas vale também depois do fim enquanto a criança daquele culto não saiu.
+export function noCallEvent(events, insideAt, now = Date.now()) {
+  const closed = !eventOf(insideAt, events) && noEvent(events, now);
+  return closed ? { ...closed, text: t('erro_sem_culto_chamar') } : null;
+}
 // Por que a equipe não pode confirmar esta leitura. `last` é a última retirada de hoje.
-export function scanProblem(p, last) {
+export function scanProblem(p, events, last) {
   const again = t('erro_gerar');
   const data = { crianca: p?.child };
   if (!p || !p.kind) return { title: t('erro_invalido'), text: again };
   if (p.used_at) return { title: t('erro_usado'), text: again };
   if (!p.in_time) return { title: t('erro_vencido'), text: again };
-  if (isEntry(p)) return p.inside ? { title: t('erro_ja_entrou', data), text: t('erro_ja_entrou_texto') } : null;
+  if (isEntry(p)) return p.inside ? { title: t('erro_ja_entrou', data), text: t('erro_ja_entrou_texto') } : noEvent(events);
   if (!p.can_pickup) return { title: t('erro_sem_autorizacao'), text: t('erro_sem_autorizacao_texto') };
   if (p.inside) return null;
   return last ? { title: t('erro_ja_saiu', data), text: t('erro_ja_saiu_texto', { hora: time(last.at), pessoa: last.person_name }) }
@@ -279,8 +291,12 @@ ${p.whatsapp && whatsappButton(p.whatsapp, t('whatsapp', { responsavel: p.name.s
 // A foto de hoje e as 3 anteriores, para a equipe comparar com quem está na frente.
 const recent = (kind, id, name, has_photo, old) => old?.length > 0 && html`<div class="stack"><strong>Últimas fotos de ${name.split(' ')[0]}</strong><div class="photos"><figure>${pic(kind, { id, name, has_photo })}<figcaption>Atual</figcaption></figure>${old.map((h) => html`<figure>${pic('historico', { ...h, name, has_photo: true })}<figcaption>Até ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(h.at))}</figcaption></figure>`)}</div></div>`;
 
-export const resultPage = ({ pass: p, problem }) => problem
-  ? html`<div class="status no" role="alert">${t('ler_nao')}</div><main><h1>${problem.title}</h1><p>${problem.text}</p><a class="btn" href="/equipe/camera">Ler outro QR Code</a></main>`
+// `back` é para onde o administrador volta depois de criar o culto: ler~código, entrada~criança ou chamar~criança.
+const problemText = (problem, admin, back) => html`<h1>${problem.title}</h1><p>${problem.text}</p>${problem.next && html`<p class="msg">${problem.next}</p>`}${problem.create && (admin
+  ? html`<a class="btn" href="/equipe/culto/novo/${back}">Criar culto agora</a>` : html`<p>Peça ao administrador para criar o culto.</p>`)}`;
+export const noEventPage = ({ problem, admin, title, up, back }) => html`<main>${staffNav(admin, 'now')}${heading(title, up)}${problemText(problem, admin, back)}</main>`;
+export const resultPage = ({ pass: p, problem, admin }) => problem
+  ? html`<div class="status no" role="alert">${t('ler_nao')}</div><main>${problemText(problem, admin, `ler~${p?.id}`)}<a class="btn${problem.create && admin ? ' alt' : ''}" href="/equipe/camera">Ler outro QR Code</a></main>`
   : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? t('ler_entrada') : t('ler_retirada')}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 <div class="facts"><div>Sala<strong class="named">${roomIcon(p.room_icon)}${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${calledBadge(p.stats)}${foodNote(p.food)}
 ${recent('crianca', p.child_id, p.child, p.child_photo, p.child_old)}
@@ -362,30 +378,32 @@ ${PHRASES.map(([id, name, items]) => html`<details class="card" ${id === open ? 
 const dayName = (at) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(at));
 const minutes = (at) => { const [h, m] = time(at).split(':').map(Number); return h * 60 + m; };
 const partAt = (at) => partOf(minutes(at));
-// Resposta rápida: já houve chamado hoje, e em qual período?
-function todayCalls(called) {
-  const list = called.filter((k) => k.at >= period('dia', Date.now()).start);
-  const now = partNow(minutes(Date.now()));
-  return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${list.length}</strong></div>
-<ul class="rooms">${options().parts.map((p, i) => { const n = list.filter((k) => partAt(k.at) === i).length; return html`<li><span><strong>${p.name}</strong>${i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(i)}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`; })}${((n) => n > 0 && html`<li><strong>${OUTSIDE}</strong><span>${calls(n)}</span></li>`)(list.filter((k) => partAt(k.at) < 0).length)}</ul></section>`;
+// Resposta rápida: já houve chamado hoje, e em qual culto?
+function todayCalls(called, groups, events) {
+  const total = called.filter((k) => k.at >= period('dia', Date.now()).start).length;
+  const held = events.filter((e) => e.day === today()).map((e) => ({ e, n: groups.find((g) => g.key === e.id)?.calls.length || 0 }));
+  const others = total - held.reduce((sum, x) => sum + x.n, 0);
+  return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${total}</strong></div>
+<ul class="rooms">${held.map(({ e, n }) => html`<li><span><strong>${e.name}</strong>${eventOf(Date.now(), events)?.id === e.id && html` <span class="ages-of">agora</span>`}<br><small class="soft">${e.from} às ${e.to}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`)}${others > 0 && html`<li><strong>${NO_EVENT}</strong><span>${calls(others)}</span></li>`}</ul>
+${!held.length && html`<p class="soft">Nenhum culto hoje.</p>`}</section>`;
 }
+const NO_EVENT = 'Sem culto cadastrado';
 // Só o administrador vê; a regra do banco também só aceita dele.
 const removeCall = (k) => removeButton(`Excluir chamado de ${k.child || ''} às ${time(k.at)}`, `/equipe/chamados/${k.id}/excluir`);
 
-export function callsPage({ offset, label, called, who, notice }) {
+export function callsPage({ offset, label, called, moves, events, who, notice }) {
   const people = new Map();
   for (const k of called) people.set(k.by, { name: people.get(k.by)?.name || k.by_name, n: (people.get(k.by)?.n || 0) + 1 });
   const shown = called.filter((k) => !who || k.by === who);
-  const days = Map.groupBy ? Map.groupBy(shown, (k) => dayName(k.at)) : shown.reduce((m, k) => m.set(dayName(k.at), [...(m.get(dayName(k.at)) || []), k]), new Map());
+  const groups = callsByEvent({ moves, calls: shown, events });
   const link = (id) => `/equipe/chamados/${offset}${id ? `/${id}` : ''}`;
-  const today = dayName(Date.now());
   return html`<main>${manageTop(true, 'chamados', notice)}
-${offset === 0 && todayCalls(called)}
+${offset === 0 && todayCalls(called, callsByEvent({ moves, calls: called, events }), events)}
 <div class="row">${iconLink('back', 'Anterior', `/equipe/chamados/${offset - 1}`)}<h2 class="grow center">${label}</h2>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/chamados/${offset + 1}`) : html`<span class="sym"></span>`}</div>
 ${called.length > 0 && html`<details class="card"><summary><h2>Quem chamou</h2><span class="soft">${who ? `${people.get(who)?.name || 'Ninguém'}: ${shown.length}` : `Todos: ${called.length}`}</span></summary><nav class="tabs"><a href="${link()}" ${who ? '' : html`aria-current="page"`}>Todos: ${called.length}</a>${[...people].sort((a, b) => b[1].n - a[1].n).map(([id, p]) => html`<a href="${link(id)}" ${who === id ? html`aria-current="page"` : ''}>${p.name}: ${p.n}</a>`)}</nav></details>`}
-${[...days].map(([name, list]) => html`<section class="stack"><h3>${name === today ? `Hoje, ${name}` : name[0].toUpperCase() + name.slice(1)}</h3><ul>${list.map((k) => html`<li class="card call-item"><div class="row"><strong class="when">${time(k.at)}</strong><span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}${removeCall(k)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
+<div class="calls">${groups.map(({ key, event, calls: list }) => fold(`chamados ${key}`, html`<span class="grow"><strong>${event ? event.name : NO_EVENT}</strong>${event && html`<br><small class="soft">${eventWhen(event)}</small>`}</span><span class="end">${callBadge(list.length)}</span>`, html`<ul>${list.map((k) => html`<li class="call-item"><div class="row"><strong class="when">${time(k.at)}</strong>${!event && html`<span class="soft">${dayName(k.at)}</span>`}<span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}${removeCall(k)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
 <p>${k.reason}</p><p class="soft">Quem chamou: <strong>${k.by_name}</strong>${k.parent && html`<br>Quem foi chamado: <strong>${k.parent}</strong>`}</p>
-${k.seen_at ? html`<p class="in">Respondeu às ${time(k.seen_at)}</p>` : !k.last && html`<p class="soft">Chamado de novo depois</p>`}</li>`)}</ul></section>`)}
+${k.seen_at ? html`<p class="in">Respondeu às ${time(k.seen_at)}</p>` : !k.last && html`<p class="soft">Chamado de novo depois</p>`}</li>`)}</ul>`))}</div>
 ${!shown.length && html`<p class="soft">Nenhum chamado neste mês.</p>`}</main>`;
 }
 
@@ -454,11 +472,14 @@ export const eventPage = ({ admin, event: e, events, moves, rooms, room, calls: 
 ${groups.map(([name, list]) => html`<section class="stack"><h2 class="named">${roomTitle(rooms, name)}</h2><p class="soft">${count(list.length)}</p><ul class="rooms">${list.map((k) => html`<li><a href="/equipe/historico/${k.child_id}">${k.child}</a><span>${time(k.at)}${k.out ? ` às ${time(k.out)}` : html` <span class="soft">sem saída</span>`}</span></li>`)}</ul></section>`)}
 ${!s.entered && html`<p class="soft">Nenhuma criança ainda. Contam as entradas de 1 hora antes até o fim do culto.</p>`}</main>`;
 };
-export const eventForm = ({ event: e, message }) => html`<main>${staffNav(true, 'now')}${heading(e?.id ? 'Editar culto' : 'Novo culto', e?.id ? `/equipe/culto/${e.id}` : '/equipe')}${error(message)}
-<form method="post" action="/equipe/cultos${e?.id && `/${e.id}`}"><label>Nome do culto<input name="name" value="${e?.name}" maxlength="40" placeholder="Culto da manhã" required></label>
+// Culto criado na porta: já vem com hoje, a hora de agora e 2 horas de duração.
+export const eventNow = (now = Date.now()) => ({ day: today(), from: time(now), to: time(now + 2 * 3600e3) > time(now) ? time(now + 2 * 3600e3) : '23:59' });
+export const backTo = (back) => (/^(ler|entrada|chamar)~[\w-]+$/.test(back || '') ? `/equipe/${back.replace('~', '/')}` : '');
+export const eventForm = ({ event: e, message, back }) => html`<main>${staffNav(true, 'now')}${heading(e?.id ? 'Editar culto' : 'Novo culto', e?.id ? `/equipe/culto/${e.id}` : '/equipe')}${error(message)}
+<form method="post" action="/equipe/cultos${e?.id && `/${e.id}`}">${back && html`<input type="hidden" name="back" value="${back}">`}<label>Nome do culto<input name="name" value="${e?.name}" maxlength="40" placeholder="Culto da manhã" required></label>
 <label>Dia<input type="date" name="day" value="${e?.day || today()}" required></label>
 <div class="two"><label>Começa às<input type="time" name="from" value="${e?.from}" required></label><label>Termina às<input type="time" name="to" value="${e?.to}" required></label></div>
-<p class="soft">Contam as crianças que entrarem de 1 hora antes até o fim.</p><button>Salvar</button></form></main>`;
+<p class="soft">A entrada das crianças abre 1 hora antes e fecha no fim do culto.</p><button>Salvar</button></form></main>`;
 
 export const calendarPage = ({ admin, offset, label, data, events = [], visited = [], month }) => html`<main>${manageTop(admin, 'calendario', null, null, 'Calendário')}
 ${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < 0 && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}` })}${eventMonth({ admin, events, visited, month, coming: offset === 0 })}</main>`;

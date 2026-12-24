@@ -6,6 +6,21 @@ const ZONE = 3 * 3600e3;
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const two = (n) => String(n).padStart(2, '0');
 
+// Chamados juntos por culto, do mais novo para o mais antigo. Vale o culto em que a criança entrou, mesmo se o chamado foi depois do fim.
+// Os que não são de nenhum culto ficam no último grupo, com a chave `sem`.
+export function callsByEvent({ moves, calls, events }) {
+  const visits = presences(moves);
+  const groups = new Map();
+  for (const k of [...calls].sort((a, b) => b.at - a.at)) {
+    const visit = visits.findLast((p) => p.child_id === k.child_id && p.at <= k.at && k.at - p.at < 12 * 3600e3);
+    const event = (visit && eventOf(visit.at, events)) || eventOf(k.at, events);
+    const key = event?.id || 'sem';
+    if (!groups.has(key)) groups.set(key, { key, event, calls: [] });
+    groups.get(key).calls.push(k);
+  }
+  return [...groups.values()].sort((a, b) => (b.event ? eventStart(b.event) : 0) - (a.event ? eventStart(a.event) : 0));
+}
+
 // Cada entrada vai para o culto cadastrado; sem culto, para o período daquele dia, para nenhuma presença sumir.
 // O chamado acompanha a última entrada da criança antes dele. `room` devolve a sala da criança.
 // Com `coming`, entram também os cultos que ainda não começaram.

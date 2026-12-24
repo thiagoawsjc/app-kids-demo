@@ -134,6 +134,11 @@ const editable = (p, secret) => p && withPhoto({ ...p, ...secret, id: p.id, cpf:
 const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
 const childForm = (c, key, message) => show('Criança', v.childPage({ child: c, id: key === 'novo' ? undefined : key, message, action: `/filhos/${key}` }));
 
+// Lê de novo os cultos: o administrador pode ter criado um depois que este celular abriu o app.
+async function freshEvents() {
+  brand.events = (await get('config', 'church'))?.events;
+  return eventList(brand.events);
+}
 async function passInfo(token, history) {
   const pass = /^[\w-]{20,}$/.test(token || '') && await get('passes', token);
   if (!pass) return null;
@@ -224,10 +229,10 @@ function dayData({ pickups, inside, rooms, calls, stats, open, loaded, kids: kno
 // Os cultos entre dois horários, com as salas, as crianças e os chamados.
 async function sessionsIn(start, end, coming) {
   const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(start)), fb.where('at', '<', fb.Timestamp.fromMillis(end))];
-  const [moves, calls, rooms] = await Promise.all([list('pickups', ...range), list('call_log', ...range), list('rooms')]);
+  const [events, moves, calls, rooms] = await Promise.all([freshEvents(), list('pickups', ...range), list('call_log', ...range), list('rooms')]);
   const kids = new Map(await Promise.all([...new Set([...moves, ...calls].map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
   rooms.sort(byName);
-  return { rooms, list: sessions({ moves: moves.map(times), calls: calls.map(times), events: eventList(brand.events), rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
+  return { rooms, list: sessions({ moves: moves.map(times), calls: calls.map(times), events, rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
 }
 // Um culto da lista do Resumo só é buscado quando alguém toca nele.
 async function openEvent(box) {
@@ -369,6 +374,8 @@ const pages = {
     const [c, call, rooms, stats] = await Promise.all([get('children', id), get('calls', id), list('rooms'), statsOf(id)]);
     const p = c && await get('people', c.uid);
     if (!p || !presence(c).inside) return () => problem('Esta criança não está no Kids', 'Só dá para chamar o responsável entre a entrada e a retirada.');
+    const closed = v.noCallEvent(await freshEvents(), ms(c.inside_at));
+    if (closed) return () => show('Chamar responsável', v.noEventPage({ problem: closed, admin: me.role === 'admin', title: 'Chamar responsável', up: '/equipe', back: `chamar~${id}` }));
     const now = call && call.at.toMillis() >= ms(c.inside_at) && callTimes(call);
     return () => {
       show('Chamar responsável', v.callPage({ admin: me.role === 'admin', church: brand.church_name, child: { ...remember([c])[0], stats, ...roomOf(c, rooms) }, person: remember([p])[0], call: now, sent: sent.child === id && sent.count }));
@@ -379,6 +386,8 @@ const pages = {
     const [c, rooms] = await Promise.all([get('children', id), list('rooms')]);
     const entry = kind === 'entrada';
     if (!c || presence(c).inside === entry) return () => (entry && c ? problem('Esta criança já está no Kids', 'A entrada dela já foi feita.') : problem('Esta criança não está no Kids', 'A saída dela já foi feita.'));
+    const closed = entry && v.noEvent(await freshEvents());
+    if (closed) return () => show('Dar entrada', v.noEventPage({ problem: closed, admin: true, title: 'Dar entrada', up: '/equipe/criancas', back: `entrada~${id}` }));
     const people = (await list('people', fb.where('uid', '==', c.uid))).filter((p) => p.can_pickup).sort(byName);
     return () => show(entry ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
   },
@@ -394,15 +403,15 @@ const pages = {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
-    const [log, last, here] = await Promise.all([list('call_log', ...range), list('calls', ...range), list('children', fb.where('inside_at', '>', halfDay()))]);
+    const [events, log, moves, last, here] = await Promise.all([freshEvents(), list('call_log', ...range), list('pickups', ...range), list('calls', ...range), list('children', fb.where('inside_at', '>', halfDay()))]);
     const inside = new Set(here.map((c) => c.id));
     const answers = new Map(last.map((k) => [k.log, ms(k.seen_at)]));
     const names = new Map(await Promise.all([...new Set(log.map((k) => k.uid))].map(async (uid) => { const x = await get('people', uid); return [uid, x && `${x.name} (${x.relation.toLowerCase()})`]; })));
     const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id), inside: inside.has(k.child_id) }));
-    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who, notice }));
+    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, moves: moves.map(times), events, who, notice }));
   },
   async event(id, edit, notice) {
-    if (id === 'novo') return () => show('Novo culto', v.eventForm({}));
+    if (id === 'novo') return () => show('Novo culto', v.eventForm(v.backTo(edit) ? { event: v.eventNow(), back: edit } : {}));
     const events = eventList(brand.events);
     const event = events.find((e) => e.id === id);
     if (!event) return () => problem('Culto não encontrado', 'Ele pode ter sido removido.');
@@ -439,10 +448,10 @@ const pages = {
     return () => (room ? show('Editar sala', v.roomPage({ room })) : problem('Sala não encontrada', 'Ela pode ter sido removida.'));
   },
   async scan(token) {
-    const [p, pickups] = await Promise.all([passInfo(token, true), pickupsToday()]);
+    const [p, pickups, events] = await Promise.all([passInfo(token, true), pickupsToday(), freshEvents()]);
     if (p) p.stats = await statsOf(p.child_id);
     const last = p && pickups.find((k) => k.child_id === p.child_id && k.kind !== 'entrada');
-    return () => show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, last) }), { bare: true });
+    return () => show('Conferir', v.resultPage({ pass: p, problem: v.scanProblem(p, events, last), admin: me.role === 'admin' }), { bare: true });
   },
   async rooms(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
@@ -659,8 +668,8 @@ async function makePass(child_id, person_id, kind) {
   go(`/passe/${token}`);
 }
 async function confirmScan(token) {
-  const p = await passInfo(token);
-  if (v.scanProblem(p)) return open();
+  const [p, events] = await Promise.all([passInfo(token), freshEvents()]);
+  if (v.scanProblem(p, events)) return open();
   const by = auth.currentUser.uid;
   const batch = fb.writeBatch(db);
   batch.update(ref('passes', token), { used_at: fb.serverTimestamp(), used_by: by });
@@ -676,7 +685,7 @@ async function confirmScan(token) {
 async function confirmManual(kind, id, person) {
   const entry = kind === 'entrada';
   const [c, p] = await Promise.all([get('children', id), person !== 'outra' && get('people', person)]);
-  if (!c || presence(c).inside === entry) return open();
+  if (!c || presence(c).inside === entry || (entry && v.noEvent(await freshEvents()))) return open();
   if (person !== 'outra' && p?.uid !== c.uid) throw new Invalid('Escolha a pessoa que está com a criança.');
   const log = newId();
   const batch = fb.writeBatch(db);
@@ -817,6 +826,7 @@ async function submit(path, f) {
       go('/equipe/salas', c ? 'Sala salva.' : `Sala ${name} adicionada.`);
     } else if (b === 'chamar') {
       const child = await get('children', c);
+      if (!child || !presence(child).inside || v.noCallEvent(await freshEvents(), ms(child.inside_at))) return open();
       const detail = cleanText(f.detail, 200);
       const before = await get('calls', c);
       const log = newId();
@@ -866,6 +876,7 @@ async function submit(path, f) {
         await saveChurch({ events: { [id]: data } });
       }
       await loadBrand();
+      if (v.backTo(f.back)) return go(v.backTo(f.back));
       go(...(d === 'excluir' ? ['/equipe/calendario'] : [`/equipe/culto/${id}`, 'Culto salvo.']));
     } else if (b === 'periodos') await (d === 'excluir' ? saveParts(withoutPart(Number(c)), 'Período removido.') : saveParts(readPart(f, c ? Number(c) : -1), 'Período salvo.'));
     else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }

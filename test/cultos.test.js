@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eventList, eventOf, eventTotals, presences, readEvent } from '../cultos.js';
+import { callsByEvent } from '../relatorio.js';
+import { backTo, eventNow, noCallEvent, noEvent, scanProblem } from '../views.js';
 
 const at = (s) => Date.parse(`2026-12-27T${s}:00-03:00`);
 const events = eventList({ b: { name: 'Noite', day: '2026-12-27', from: '19:00', to: '21:00' }, a: { name: 'Cedo', day: '2026-12-27', from: '09:00', to: '11:00' }, c: { name: 'Tarde', day: '2026-12-27', from: '11:00', to: '12:30' }, x: null });
@@ -20,4 +22,32 @@ test('formulário do culto', () => {
   assert.deepEqual(readEvent(f, events).data, { ...f, name: 'Natal' });
   for (const wrong of [{ name: '' }, { day: '2026-13-40' }, { day: '' }, { to: '18:00' }, { from: '' }, { day: '2026-12-27' }]) assert.ok(readEvent({ ...f, ...wrong }, events).problem);
   assert.equal(readEvent({ ...f, day: '2026-12-27' }, events, 'b').problem, undefined);
+});
+test('sem culto no horário não há entrada, mas a saída continua', () => {
+  assert.equal(noEvent(events, at('08:00')), null);
+  assert.equal(noEvent(events, at('12:29')), null);
+  assert.match(noEvent(events, at('07:59')).next, /Cedo.*08:00/);
+  assert.match(noEvent(events, at('12:30')).next, /Noite.*18:00/);
+  assert.equal(noEvent(events, at('21:00')).next, undefined);
+  assert.ok(noEvent([], at('10:00')).create);
+  const pass = { kind: 'entrada', in_time: true, child: 'Davi' };
+  assert.ok(scanProblem(pass, []).create);
+  assert.equal(scanProblem({ ...pass, inside: true }, []).create, undefined);
+  assert.equal(scanProblem({ ...pass, kind: 'retirada', inside: true, can_pickup: true }, []), null);
+});
+test('culto criado na porta sempre passa no formulário', () => {
+  assert.deepEqual([eventNow(at('10:15')), eventNow(at('22:30'))].map((e) => [e.from, e.to]), [['10:15', '12:15'], ['22:30', '23:59']]);
+  assert.deepEqual(['ler~abc', 'entrada~x-1', '//mal.com', 'ler~../x', undefined].map(backTo), ['/equipe/ler/abc', '/equipe/entrada/x-1', '', '', '']);
+});
+test('chamar: durante o culto, ou depois dele se a criança que entrou nele ainda não saiu', () => {
+  assert.equal(noCallEvent(events, at('08:50'), at('10:00')), null);
+  assert.equal(noCallEvent(events, at('18:40'), at('21:30')), null);
+  assert.ok(noCallEvent(events, at('15:00'), at('15:10')).create);
+  assert.ok(noCallEvent([], at('09:00'), at('09:10')).create);
+});
+test('chamados por culto: o atrasado conta no culto da entrada e o antigo não some', () => {
+  const k = (kind, id, s) => ({ kind, child_id: id, child: id, at: at(s), person_name: 'Ana' });
+  const c = (id, child_id, s) => ({ id, child_id, at: at(s) });
+  const groups = callsByEvent({ moves: [k('entrada', 'lia', '18:40'), k('entrada', 'davi', '09:05')], calls: [c('1', 'davi', '09:30'), c('2', 'lia', '21:20'), c('3', 'noa', '15:00'), c('4', 'davi', '10:10')], events });
+  assert.deepEqual(groups.map((g) => [g.key, g.calls.map((x) => x.id)]), [['b', ['2']], ['a', ['4', '1']], ['sem', ['3']]]);
 });
