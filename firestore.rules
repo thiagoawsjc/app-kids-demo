@@ -59,6 +59,18 @@ service cloud.firestore {
       }
     }
 
+    // O e-mail de cada conta (o código do documento) e o nome de quem foi adicionado só pelo e-mail. Não dá acesso a nada: isso é da coleção staff.
+    // Cada um registra só a própria conta, com o e-mail confirmado; o administrador vê a lista, e não muda de quem é a conta.
+    match /accounts/{address} {
+      function fields() { let d = request.resource.data; return d.keys().hasOnly(['uid', 'name']) && text(d.get('name', ''), 0, 120); }
+      function mineOnly() { return verified() && address == email() && request.resource.data.uid == me(); }
+      allow read: if isAdmin();
+      allow create: if fields() && ((isAdmin() && !('uid' in request.resource.data)) || (mineOnly() && !('name' in request.resource.data)));
+      allow update: if fields() && ((isAdmin() && request.resource.data.get('uid', '') == resource.data.get('uid', ''))
+        || (mineOnly() && request.resource.data.get('name', '') == resource.data.get('name', '')));
+      allow delete: if isAdmin() || (verified() && address == email());
+    }
+
     // Idade de 0 a 17 anos; o ícone é um dos desenhos de salas.js.
     match /rooms/{id} {
       function age(v) { return v == null || (v is int && v >= 0 && v <= 17); }

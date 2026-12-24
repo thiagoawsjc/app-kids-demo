@@ -126,3 +126,4 @@ main .facts .tap{position:relative}.tap button{position:absolute;inset:0;width:1
 .by-state .ages-of{background:#ffffffd9}
 .sheet .room-fold li p{line-height:1.3;font-size:calc(14px*var(--letra,1))}.sheet .room-fold li p strong{font-size:inherit}
 .room-list.by-state .room-fold.empty .end{white-space:nowrap}.by-state .named{flex:1;min-width:0}
+.everyone{gap:0}.everyone li{padding:7px 0;border-bottom:1px solid var(--line)}.everyone li[hidden]{display:none}.everyone .row{gap:10px}.everyone .pic{width:42px;height:42px;border-radius:13px;font-size:18px}.everyone p{line-height:1.25;font-size:calc(14px*var(--letra,1))}.everyone strong{line-height:1.2}.everyone .switch{min-height:44px;flex:none}.everyone .teacher{color:#1f7a34}.ask{display:flex;align-items:center;gap:10px;padding:6px 0 4px 52px}.ask[hidden]{display:none}.ask p{flex:1}.ask button{width:auto;min-height:44px;padding:6px 16px}.add-mail form{gap:12px}

@@ -17,6 +17,7 @@ import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
+import { everyone, setupPeople } from './pessoas.js';
 import { openInside, openMoves, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
@@ -34,7 +35,7 @@ if (config.emulator) {
 const site = `${location.origin}${location.pathname}`;
 const ref = (...path) => fb.doc(db, ...path);
 // Todo nome de pessoa aparece padronizado, mesmo o que foi cadastrado antes. `raw` é o nome como está no banco: as regras comparam com ele.
-const NAMED = ['people', 'children', 'staff', 'pickups', 'calls', 'call_log', 'photos'];
+const NAMED = ['accounts', 'people', 'children', 'staff', 'pickups', 'calls', 'call_log', 'photos'];
 const tidy = (name, x) => {
   if (!NAMED.includes(name)) return x;
   const clean = { ...x, raw: x.name };
@@ -127,6 +128,21 @@ async function accessOf(email) {
   const [total, month, last] = await Promise.all([count(path), count(path, fb.where('at', '>=', fb.Timestamp.fromMillis(period('mes', Date.now()).start))), list(path, fb.orderBy('at', 'desc'), fb.limit(1))]);
   return { total, month, last: ms(last[0]?.at) };
 }
+// O e-mail de cada conta, para o administrador poder liberar a pessoa. Uma vez por aparelho basta. Se foi adicionada antes só pelo e-mail, é aqui que os dois viram um.
+function noteAccount() {
+  const { uid } = auth.currentUser;
+  if (localStorage.getItem('kids-conta') === uid) return;
+  fb.setDoc(ref('accounts', myEmail()), { uid }, { merge: true }).then(() => localStorage.setItem('kids-conta', uid)).catch(() => {});
+}
+// Liga ou desliga o acesso de professor. A conta, os filhos e o histórico não mudam.
+async function setTeacher(email, name, on) {
+  if (email === myEmail() || (await get('staff', email))?.role === 'admin') throw new Invalid('O acesso de administrador só muda na edição da pessoa, na aba Equipe.');
+  const batch = fb.writeBatch(db);
+  if (on) batch.set(ref('staff', email), await teacher(name));
+  else { batch.delete(ref('staff', email)); batch.set(ref('accounts', email), { name }, { merge: true }); }
+  await batch.commit();
+}
+const teacher = async (name) => ({ role: 'staff', name, ...((await savedTypes())?.professor && { type: 'professor' }) });
 // O próprio navegador pergunta e guarda a senha. O app não fica com ela.
 function savePassword(id, password) {
   try { navigator.credentials.store(new PasswordCredential({ id, password })).catch(() => {}); } catch { /* o navegador não guarda senhas */ }
@@ -535,8 +551,14 @@ const pages = {
   settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
   look(notice) { return () => show('Aparência', v.lookPage({ settings: settings(), notice })); },
   phrases(notice, open) { return () => show('Frases', v.phrasesPage({ notice, open })); },
-  async member(email) {
-    if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({}));
+  async people(notice) {
+    const [people, accounts, staff] = await Promise.all([list('people', fb.where('is_self', '==', true)), list('accounts'), list('staff')]);
+    const listed = new Set(accounts.map((a) => a.id));
+    const seen = new Set((await Promise.all(staff.filter((m) => !listed.has(m.id)).map(async (m) => (await count(`staff/${m.id}/accesses`)) && m.id))).filter(Boolean));
+    return () => { show('Adicionar pessoa', v.peoplePage({ me: myEmail(), notice, rows: everyone({ people: remember(people), accounts, staff, seen }) })); setupPeople(root.querySelector('main'), setTeacher, explain); };
+  },
+  async member(email, notice) {
+    if (email === 'nova') return pages.people(notice);
     const m = email !== myEmail() && await get('staff', email);
     if (!m) return () => problem('Pessoa não encontrada', 'Ela pode ter saído da equipe. Abra o Gerenciamento de novo.');
     return () => show('Editar pessoa', v.memberPage({ member: { ...m, email } }));
@@ -546,11 +568,12 @@ const pages = {
     return () => show('Liberações', v.accessPage({ saved, notice }));
   },
   async manage(notice) {
-    const staff = await list('staff');
+    const [staff, accounts] = await Promise.all([list('staff'), list('accounts').catch(() => [])]);
     const mail = myEmail();
+    const names = new Map(await Promise.all(accounts.filter((a) => a.uid && staff.some((m) => m.id === a.id)).map(async (a) => [a.id, await nameOf(a.uid)])));
     const accesses = new Map(await Promise.all(staff.map(async (m) => [m.id, await accessOf(m.id)])));
     return () => show('Equipe', v.managePage({ me: mail, notice,
-      staff: staff.map((m) => ({ ...m, email: m.id, access: accesses.get(m.id), name: m.id === mail ? me.self?.name : m.name })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)) }));
+      staff: staff.map((m) => ({ ...m, email: m.id, access: accesses.get(m.id), name: names.get(m.id) || (m.id === mail ? me.self?.name : m.name) })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)) }));
   },
   async album(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
@@ -612,6 +635,7 @@ async function route(path, notice) {
     me = { self, role: staff?.role, parent: children.length > 0, can: accessOfRole(staff?.role, staff?.type, types) };
     v.setAccess(me.can);
     push.sync().catch(() => {});
+    noteAccount();
   }
   if (expired()) { await endDay(); return () => {}; }
   noteAccess();
@@ -642,7 +666,7 @@ async function route(path, notice) {
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice);
     if (b === 'fotos' && me.role === 'admin') return c === 'trocadas' ? pages.photos(notice, d) : pages.album(notice);
     if (b === 'sala' && me.role === 'admin') return pages.room(c);
-    if (b === 'pessoa' && me.role === 'admin') return pages.member(decodeURIComponent(c));
+    if (b === 'pessoa' && me.role === 'admin') return pages.member(decodeURIComponent(c), notice);
     return pages.staff(notice);
   }
   if (!me.self) return () => personForm(undefined, 'eu');
@@ -791,6 +815,8 @@ async function deleteAccount() {
   await push.stop().catch(() => {});
   const [children, people, devices] = await Promise.all([mine('children'), mine('people'), mine('devices')]);
   await Promise.all([...devices.map((x) => fb.deleteDoc(ref('devices', x.id))), ...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
+  await fb.deleteDoc(ref('accounts', myEmail())).catch(() => {});
+  localStorage.removeItem('kids-conta');
   await fb.deleteUser(user);
   go('/entrar', 'Sua conta e os dados foram excluídos.');
 }
@@ -916,16 +942,28 @@ async function submit(path, f) {
       if (!email) throw new Invalid('Confira o e-mail digitado.');
       if (email === myEmail()) throw new Invalid('Você não pode mudar o seu próprio acesso.');
       if (c === 'excluir') await fb.deleteDoc(ref('staff', email));
+      else if (c === 'apagar') {
+        // Só quem ainda não entrou: some da lista e perde o acesso que teria.
+        if ((await get('accounts', email))?.uid) throw new Invalid('Esta pessoa já entrou no app. Desligue a chavinha de professor.');
+        await Promise.all([fb.deleteDoc(ref('staff', email)), fb.deleteDoc(ref('accounts', email))]);
+        go('/equipe/pessoa/nova', 'Pessoa removida.');
+        return;
+      }
       else {
         const name = properName(cleanText(f.name));
         if (!name) throw new Invalid('Digite o nome.');
         if (email !== f.old && await get('staff', email)) throw new Invalid('Este e-mail já está na equipe.');
         const batch = fb.writeBatch(db);
-        batch.set(ref('staff', email), f.role === 'admin' ? { role: 'admin', name } : { role: 'staff', name, ...((await savedTypes())?.professor && { type: 'professor' }) });
-        if (f.old && f.old !== email) batch.delete(ref('staff', f.old));
+        batch.set(ref('accounts', email), { name }, { merge: true });
+        if (f.old || f.teacher) batch.set(ref('staff', email), f.role === 'admin' ? { role: 'admin', name } : await teacher(name));
+        if (f.old && f.old !== email) {
+          batch.delete(ref('staff', f.old));
+          if (!(await get('accounts', f.old))?.uid) batch.delete(ref('accounts', f.old));
+        }
         await batch.commit();
+        if (!f.old) { go('/equipe/pessoa/nova', 'Pessoa adicionada.'); return; }
       }
-      go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'editar' ? 'Dados salvos.' : 'Pessoa adicionada à equipe.');
+      go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : 'Dados salvos.');
     } else if (b === 'liberacoes') {
       const data = readAccess(c, f);
       const batch = fb.writeBatch(db);

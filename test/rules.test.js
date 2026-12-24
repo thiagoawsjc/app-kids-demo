@@ -363,3 +363,24 @@ test('tipos de professor: a chavinha desligada vale no banco', async () => {
   assert.equal((await fb.getDocs(admin.c('pickups'))).size > 0, true); // o administrador não depende de tipo
   await fb.setDoc(admin.d('staff', 'equipe@x.com'), { role: 'staff' });
 });
+test('contas: cada um registra só a própria, e só o administrador vê e adiciona pelo e-mail', async () => {
+  const mail = 'ana@x.com';
+  await fb.setDoc(admin.d('accounts', mail), { name: 'Ana Pré' }, { merge: true }); // adicionada antes de entrar
+  await no(fb.setDoc(ana.d('accounts', mail), { uid: ana.uid, name: 'Outro' }));
+  await no(fb.setDoc(ana.d('accounts', mail), { uid: bia.uid }, { merge: true }));
+  await fb.setDoc(ana.d('accounts', mail), { uid: ana.uid }, { merge: true });
+  assert.deepEqual((await fb.getDoc(admin.d('accounts', mail))).data(), { name: 'Ana Pré', uid: ana.uid });
+  await no(fb.setDoc(bia.d('accounts', mail), { uid: bia.uid }, { merge: true }));
+  await no(fb.setDoc(fake.d('accounts', 'falso@x.com'), { uid: fake.uid }));
+  for (const u of [ana, bia, staff]) await no(fb.getDocs(u.c('accounts')));
+  await no(fb.setDoc(staff.d('accounts', 'novo@x.com'), { name: 'Novo' }));
+  await no(fb.setDoc(admin.d('accounts', mail), { uid: bia.uid }, { merge: true }));
+  await no(fb.setDoc(admin.d('accounts', 'novo@x.com'), { name: 'Novo', role: 'admin' }));
+  await fb.setDoc(admin.d('accounts', mail), { name: 'Ana' }, { merge: true });
+  await fb.setDoc(bia.d('accounts', 'bia@x.com'), { uid: bia.uid }, { merge: true });
+  assert.equal((await fb.getDocs(admin.c('accounts'))).size, 2);
+  await no(fb.deleteDoc(bia.d('accounts', mail)));
+  await fb.deleteDoc(bia.d('accounts', 'bia@x.com'));
+  await no(fb.getDoc(ana.d('staff', 'equipe@x.com'))); // ter conta não dá acesso de equipe
+  await no(fb.getDocs(ana.c('children')));
+});

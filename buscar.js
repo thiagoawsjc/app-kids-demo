@@ -1,5 +1,5 @@
 // Campo de busca da equipe: filtra as crianças da tela pelo nome delas ou dos responsáveis.
-const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // `lookup(ids)` devolve um Map com os nomes dos responsáveis de cada criança. Só é chamado quando alguém busca.
 export function setupSearch(box, lookup) {

@@ -12,6 +12,7 @@ import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
+import { everyone, setupPeople } from './pessoas.js';
 import { openInside, openMoves, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
@@ -187,7 +188,18 @@ const pages = {
   parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ alerts: new Set(db.alerts ? ['eu'] : []), church: db.settings.church_name, link: location.href, families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
-  member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
+  member(email, notice) {
+    if (email === 'nova') {
+      const staff = [{ id: db.user, role: 'admin' }, ...db.staff.map((m) => ({ role: 'staff', ...m, id: m.email }))];
+      show('Adicionar pessoa', v.peoplePage({ me: db.user, notice, rows: everyone({ people: [withPhoto(self())], accounts: [{ id: db.user, uid: self().id }, ...(db.accounts || [])], staff }) }));
+      return setupPeople(root.querySelector('main'), async (mail, name, on) => {
+        db.staff = db.staff.filter((m) => m.email !== mail);
+        if (on) db.staff.push({ email: mail, name, role: 'staff' }); else db.accounts = [...(db.accounts || []).filter((x) => x.id !== mail), { id: mail, name }];
+        save();
+      }, String);
+    }
+    show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) }));
+  },
   look(message, notice) { show('Aparência', v.lookPage({ settings: settings(), message, notice })); },
   phrases(data) { show('Frases', v.phrasesPage(data)); },
   calls(type, back, notice) {
@@ -319,7 +331,13 @@ async function submit(path, f) {
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
     db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);
-    if (email && c !== 'excluir') db.staff.push({ email, name: properName(cleanText(f.name)), role: f.role });
+    const name = properName(cleanText(f.name));
+    if (c === 'apagar' || (email && !c)) {
+      db.accounts = (db.accounts || []).filter((x) => x.id !== email);
+      if (!c) { db.accounts.push({ id: email, name }); if (f.teacher) db.staff.push({ email, name, role: 'staff' }); }
+      save(); return pages.member('nova', c ? 'Pessoa removida.' : 'Pessoa adicionada.');
+    }
+    if (email && c !== 'excluir') db.staff.push({ email, name, role: f.role });
     save(); return pages.manage('Equipe atualizada.');
   } else if (b === 'liberacoes') {
     db.settings.types = { ...db.settings.types, ...readAccess(c, f) };
