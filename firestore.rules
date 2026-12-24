@@ -137,6 +137,7 @@ service cloud.firestore {
     }
 
     // Histórico dos chamados, para os relatórios. Nasce junto com o chamado e ninguém altera.
+    // Só o administrador exclui; a família, apenas ao apagar o próprio cadastro.
     // `first` marca o primeiro chamado de cada presença: é o que entra no percentual.
     match /call_log/{id} {
       function valid() {
@@ -150,7 +151,7 @@ service cloud.firestore {
       }
       allow read: if owns() || isStaff();
       allow create: if isStaff() && valid();
-      allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
+      allow delete: if isAdmin() || (owns() && request.time > resource.data.at + duration.value(1, 'd'));
     }
 
     // Endereço de notificação de cada aparelho da família. A equipe lê para o aviso ser enviado e apaga os que não existem mais.

@@ -157,6 +157,7 @@ let n = 0;
   assert.equal(logs.length, 2);
   await no(fb.deleteDoc(staff.d('call_log', logs[0].id)));
   await no(fb.deleteDoc(ana.d('call_log', logs[0].id)));
+  await fb.deleteDoc(admin.d('call_log', logs[0].id)); // só o administrador exclui do histórico
   await no(fb.getDoc(bia.d('calls', 'davi')));
   await no(fb.updateDoc(staff.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));
   await no(fb.updateDoc(bia.d('calls', 'davi'), { seen_at: fb.serverTimestamp() }));

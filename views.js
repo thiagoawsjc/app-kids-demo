@@ -329,18 +329,21 @@ function todayCalls(called) {
   return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${list.length}</strong></div>
 <ul class="rooms">${options().parts.map((p, i) => { const n = list.filter((k) => partAt(k.at) === i).length; return html`<li><span><strong>${p.name}</strong>${i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(i)}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`; })}</ul></section>`;
 }
-export function callsPage({ offset, label, called, who }) {
+// Só o administrador vê; a regra do banco também só aceita dele.
+const removeCall = (k) => removeButton(`Excluir chamado de ${k.child || ''} às ${time(k.at)}`, `/equipe/chamados/${k.id}/excluir`);
+
+export function callsPage({ offset, label, called, who, notice }) {
   const people = new Map();
   for (const k of called) people.set(k.by, { name: people.get(k.by)?.name || k.by_name, n: (people.get(k.by)?.n || 0) + 1 });
   const shown = called.filter((k) => !who || k.by === who);
   const days = Map.groupBy ? Map.groupBy(shown, (k) => dayName(k.at)) : shown.reduce((m, k) => m.set(dayName(k.at), [...(m.get(dayName(k.at)) || []), k]), new Map());
   const link = (id) => `/equipe/chamados/${offset}${id ? `/${id}` : ''}`;
   const today = dayName(Date.now());
-  return html`<main>${manageTop(true, 'chamados')}
+  return html`<main>${manageTop(true, 'chamados', notice)}
 ${offset === 0 && todayCalls(called)}
 <div class="row">${iconLink('back', 'Anterior', `/equipe/chamados/${offset - 1}`)}<h2 class="grow center">${label}</h2>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/chamados/${offset + 1}`) : html`<span class="sym"></span>`}</div>
 ${called.length > 0 && html`<details class="card"><summary><h2>Quem chamou</h2><span class="soft">${who ? `${people.get(who)?.name || 'Ninguém'}: ${shown.length}` : `Todos: ${called.length}`}</span></summary><nav class="tabs"><a href="${link()}" ${who ? '' : html`aria-current="page"`}>Todos: ${called.length}</a>${[...people].sort((a, b) => b[1].n - a[1].n).map(([id, p]) => html`<a href="${link(id)}" ${who === id ? html`aria-current="page"` : ''}>${p.name}: ${p.n}</a>`)}</nav></details>`}
-${[...days].map(([name, list]) => html`<section class="stack"><h3>${name === today ? `Hoje, ${name}` : name[0].toUpperCase() + name.slice(1)}</h3><ul>${list.map((k) => html`<li class="card call-item"><div class="row"><strong class="when">${time(k.at)}</strong><span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
+${[...days].map(([name, list]) => html`<section class="stack"><h3>${name === today ? `Hoje, ${name}` : name[0].toUpperCase() + name.slice(1)}</h3><ul>${list.map((k) => html`<li class="card call-item"><div class="row"><strong class="when">${time(k.at)}</strong><span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}${removeCall(k)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
 <p>${k.reason}</p><p class="soft">Quem chamou: <strong>${k.by_name}</strong>${k.parent && html`<br>Quem foi chamado: <strong>${k.parent}</strong>`}</p>
 ${k.seen_at ? html`<p class="in">Respondeu às ${time(k.seen_at)}</p>` : !k.last && html`<p class="soft">Chamado de novo depois</p>`}</li>`)}</ul></section>`)}
 ${!shown.length && html`<p class="soft">Nenhum chamado neste mês.</p>`}</main>`;
@@ -364,13 +367,13 @@ export const managePage = ({ me, staff, notice }) => html`<main>${manageTop(true
 ${m.access && html`<p>${m.access.total ? html`<strong>${m.access.month}</strong> ${m.access.month === 1 ? 'acesso' : 'acessos'} neste mês, <strong>${m.access.total}</strong> no total.<br><span class="soft">Último: ${day(m.access.last)}</span>` : 'Nenhum acesso ainda.'}</p>`}</li>`)}</ul></main>`;
 
 const typeTabs = (type, href) => html`<nav class="tabs">${Object.entries(TYPES).map(([key, label]) => html`<a href="${href(key)}" ${key === type ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>`;
-const callList = (list, who) => html`<ul>${list.map((k) => html`<li><strong>${day(k.at)}${who && ` ${k.child}`}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></li>`)}</ul>`;
+const callList = (list, { who, admin } = {}) => html`<ul>${list.map((k) => html`<li class="row"><div class="grow"><strong>${day(k.at)}${who && ` ${k.child}`}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></div>${admin && removeCall(k)}</li>`)}</ul>`;
 export const reportPage = ({ admin, type, offset, label, kids, called }) => html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}
 <h2>Presenças e chamados</h2>${typeTabs(type, (key) => `/equipe/relatorio/${key}`)}
 <div class="row">${iconLink('back', 'Anterior', `/equipe/relatorio/${type}/${offset - 1}`)}<h3 class="grow center">${label}</h3>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/relatorio/${type}/${offset + 1}`) : html`<span class="sym"></span>`}</div>
 <div class="facts three"><div>Crianças<strong>${kids.filter((c) => c.visits).length}</strong></div><div>Presenças<strong>${kids.reduce((n, c) => n + c.visits, 0)}</strong></div><div>Chamados<strong>${called.length}</strong></div></div>
 ${kids.length ? html`<ul class="rooms">${kids.map((c) => html`<li><a href="/equipe/historico/${c.id}/${type}">${c.name}</a><span>${visits(c.visits)}${c.calls > 0 && `, ${calls(c.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença neste período.</p>`}
-${called.length > 0 && html`<h2>Pais chamados</h2>${callList(called, true)}`}</main>`;
+${called.length > 0 && html`<h2>Pais chamados</h2>${callList(called, { who: true })}`}</main>`;
 
 // Cultos do mês, do mais novo para o mais antigo, e os próximos já marcados.
 function eventMonth({ admin, events, visited, month, coming }) {
@@ -400,11 +403,11 @@ export const eventForm = ({ event: e, message }) => html`<main>${staffNav(true, 
 export const calendarPage = ({ admin, offset, label, data, events = [], visited = [], month }) => html`<main>${manageTop(admin, 'calendario', null, null, 'Calendário')}
 ${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < 0 && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}` })}${eventMonth({ admin, events, visited, month, coming: offset === 0 })}</main>`;
 
-export const historyPage = ({ admin, type, child: c, rows, called }) => html`<main>${staffNav(admin, 'manage')}${heading('Histórico', '/equipe/criancas')}
+export const historyPage = ({ admin, type, child: c, rows, called, notice }) => html`<main>${staffNav(admin, 'manage')}${heading('Histórico', '/equipe/criancas')}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>
 ${typeTabs(type, (key) => `/equipe/historico/${c.id}/${key}`)}
 ${rows.length ? html`<ul class="rooms">${rows.map((r) => html`<li><strong>${r.label}</strong><span>${visits(r.visits)}${r.calls > 0 && `, ${calls(r.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença ainda.</p>`}
-<h2>Pais chamados</h2>${called.length ? callList(called) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
+<h2>Pais chamados</h2>${called.length ? callList(called, { admin }) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
 
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}
 <p class="soft">Fotos trocadas ficam guardadas aqui.</p>

@@ -330,7 +330,7 @@ const pages = {
     return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, kids: byChild(moves.filter((k) => k.kind === 'entrada'), calls), called }));
   },
   // Quem chamou, quem foi chamado, quando e a resposta. A resposta fica só no último chamado de cada criança (coleção calls).
-  async calls(back, who) {
+  async calls(back, who, notice) {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
@@ -339,7 +339,7 @@ const pages = {
     const answers = new Map(last.map((k) => [k.log, ms(k.seen_at)]));
     const names = new Map(await Promise.all([...new Set(log.map((k) => k.uid))].map(async (uid) => { const x = await get('people', uid); return [uid, x && `${x.name} (${x.relation.toLowerCase()})`]; })));
     const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id), inside: inside.has(k.child_id) }));
-    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
+    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who, notice }));
   },
   async event(id, edit, notice) {
     if (id === 'novo') return () => show('Novo culto', v.eventForm({}));
@@ -361,14 +361,14 @@ const pages = {
     const data = monthData(p.start, visited);
     return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', offset, label: p.label, data, visited, events: eventList(brand.events), month: new Date(p.start).toISOString().slice(0, 7) })); setupCalendar(root); };
   },
-  async history(id, type) {
+  async history(id, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
     const child = fb.where('child_id', '==', id);
     const [c, moves, calls, rooms] = await Promise.all([get('children', id), list('pickups', child, fb.where('kind', '==', 'entrada')), list('call_log', child), list('rooms')]);
     if (!c) return () => problem('Cadastro não encontrado', 'A família pode ter excluído o cadastro desta criança.');
     const called = calls.map(times).sort((a, b) => b.at - a.at);
     const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: moves.length };
-    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, moves.map(times), called), called }));
+    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, moves.map(times), called), called, notice }));
   },
   async room(id) {
     if (id === 'nova') return () => show('Nova sala', v.roomPage({}));
@@ -471,12 +471,12 @@ async function route(path, notice) {
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'aparencia' && me.role === 'admin') return pages.look(notice);
     if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
-    if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d);
+    if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d, notice);
     if (b === 'camera') return pages.camera();
     if (b === 'calendario') return pages.calendar(c);
     if (b === 'culto' && (me.role === 'admin' || (c !== 'novo' && !d))) return pages.event(c, d, notice);
     if (b === 'relatorio') return pages.report(c, d);
-    if (b === 'historico') return pages.history(c, d);
+    if (b === 'historico') return pages.history(c, d, notice);
     if (b === 'chamar') return pages.call(c);
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice);
     if (b === 'fotos' && me.role === 'admin') return pages.photos(notice, c);
@@ -750,6 +750,9 @@ async function submit(path, f) {
         await batch.commit();
       }
       go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'editar' ? 'Dados salvos.' : 'Pessoa adicionada à equipe.');
+    } else if (b === 'chamados') {
+      await fb.deleteDoc(ref('call_log', c));
+      go(location.hash.slice(1), 'Chamado excluído.'); // continua na mesma tela
     } else if (b === 'fotos') {
       await fb.deleteDoc(ref('photos', c));
       go('/equipe/fotos', 'Foto antiga apagada.');

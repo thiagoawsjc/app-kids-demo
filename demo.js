@@ -111,10 +111,10 @@ const pages = {
     show('Calendário', v.calendarPage({ admin: true, offset, label: p.label, data: monthData(p.start, visited), visited, events: eventList(db.settings.events), month: new Date(p.start).toISOString().slice(0, 7) }));
     setupCalendar(root);
   },
-  history(key, type) {
+  history(key, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
-    const called = db.call_log.filter((k) => k.child_id === key).reverse();
-    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), ...roomOf(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called }));
+    const called = db.call_log.filter((k) => k.child_id === key).map((k) => ({ ...k, id: k.at })).reverse();
+    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), ...roomOf(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called, notice }));
   },
   room(key) { show('Editar sala', v.roomPage({ room: find(db.rooms, key) })); },
   scan(key) {
@@ -135,12 +135,12 @@ const pages = {
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   look(message, notice) { show('Aparência', v.lookPage({ settings: settings(), message, notice })); },
   phrases(data) { show('Frases', v.phrasesPage(data)); },
-  calls(back, who) {
+  calls(back, who, notice) {
     const offset = Math.min(0, Number(back) || 0);
     const p = period('mes', Date.now(), offset);
     const parent = `${self().name} (${self().relation.toLowerCase()})`;
-    const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at, inside: v.isInside(find(db.children, k.child_id)?.inside_at) }; }).filter((k) => k.child).reverse();
-    show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
+    const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, id: k.at, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at, inside: v.isInside(find(db.children, k.child_id)?.inside_at) }; }).filter((k) => k.child).reverse();
+    show('Chamados', v.callsPage({ offset, label: p.label, called, who, notice }));
   },
   manage(notice) {
     show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
@@ -262,6 +262,10 @@ async function submit(path, f) {
     db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);
     if (email && c !== 'excluir') db.staff.push({ email, name: cleanText(f.name), role: f.role });
     save(); return pages.manage('Equipe atualizada.');
+  } else if (b === 'chamados') {
+    db.call_log = db.call_log.filter((k) => String(k.at) !== c); save();
+    const [, , page, key, extra] = location.hash.slice(1).split('/');
+    return page === 'historico' ? pages.history(key, extra, 'Chamado excluído.') : pages.calls(key, extra, 'Chamado excluído.');
   } else if (b === 'fotos') {
     db.photos = db.photos.filter((h) => h.id !== c); save(); return pages.photos('Foto antiga apagada.');
   } else if (b === 'frases') {
