@@ -279,3 +279,26 @@ test('WhatsApp, fotos e CPF da criança podem ficar em branco; o CPF do respons�
   await no(save('children', 'otto', child(ana.uid), { cpf: '123', rg: '' }));
   await fb.deleteDoc(ana.d('people', 'primo')); await fb.deleteDoc(ana.d('children', 'nina'));
 });
+
+test('só o administrador dá saída sem QR Code, e a saída fica registrada', async () => {
+  const leave = (u, more = {}, { log = true, state = true, id = `manual-${Math.random()}` } = {}) => {
+    const b = fb.writeBatch(u.db);
+    if (state) b.update(u.d('children', 'noa'), { inside_at: null, last_scan: id });
+    if (log) b.set(u.d('pickups', id), { uid: ana.uid, kind: 'retirada', child_id: 'noa', child: 'Noa Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: u.uid, manual: true, ...more });
+    return b.commit();
+  };
+  await fb.setDoc(ana.d('children', 'noa'), child(ana.uid, { name: 'Noa Lima' }));
+  await no(leave(admin)); // ainda não entrou
+  await post(`http://127.0.0.1:8080/v1/projects/${project}/databases/(default)/documents/children/noa?updateMask.fieldPaths=inside_at`, { fields: { inside_at: { timestampValue: new Date().toISOString() } } }, 'PATCH');
+  await no(leave(staff));
+  await no(leave(ana));
+  await no(leave(admin, {}, { log: false }));
+  await no(leave(admin, {}, { state: false }));
+  await no(leave(admin, { by: staff.uid }));
+  await no(leave(admin, { manual: false }));
+  await no(leave(admin, { kind: 'entrada' }));
+  await no(leave(admin, { child: 'Outra' }));
+  await leave(admin, { person_name: 'Pessoa não informada', relation: '' });
+  assert.equal((await fb.getDoc(ana.d('children', 'noa'))).data().inside_at, null);
+  await no(leave(admin)); // já saiu
+});

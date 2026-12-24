@@ -320,6 +320,12 @@ const pages = {
       if (now && !now.seen_at) watchCall(id);
     };
   },
+  async exit(id) {
+    const [c, rooms] = await Promise.all([get('children', id), list('rooms')]);
+    if (!c || !presence(c).inside) return () => problem('Esta criança não está no Kids', 'A saída dela já foi feita.');
+    const people = (await list('people', fb.where('uid', '==', c.uid))).filter((p) => p.can_pickup).sort(byName);
+    return () => show('Dar saída', v.exitPage({ child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
+  },
   async report(type, back) {
     const kind = TYPES[type] ? type : 'mes';
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
@@ -364,11 +370,14 @@ const pages = {
   async history(id, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
     const child = fb.where('child_id', '==', id);
-    const [c, moves, calls, rooms] = await Promise.all([get('children', id), list('pickups', child, fb.where('kind', '==', 'entrada')), list('call_log', child), list('rooms')]);
+    const [c, moves, calls, rooms] = await Promise.all([get('children', id), list('pickups', child), list('call_log', child), list('rooms')]);
     if (!c) return () => problem('Cadastro não encontrado', 'A família pode ter excluído o cadastro desta criança.');
     const called = calls.map(times).sort((a, b) => b.at - a.at);
-    const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: moves.length };
-    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, moves.map(times), called), called, notice }));
+    const all = moves.map(times).sort((a, b) => b.at - a.at);
+    const entries = all.filter((k) => k.kind === 'entrada');
+    const names = new Map(await Promise.all([...new Set(all.slice(0, 30).map((k) => k.by))].map(async (uid) => [uid, (await get('people', uid))?.name])));
+    const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: entries.length };
+    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, entries, called), called, notice, moves: all, staff: (uid) => names.get(uid) || 'equipe' }));
   },
   async room(id) {
     if (id === 'nova') return () => show('Nova sala', v.roomPage({}));
@@ -478,6 +487,7 @@ async function route(path, notice) {
     if (b === 'relatorio') return pages.report(c, d);
     if (b === 'historico') return pages.history(c, d, notice);
     if (b === 'chamar') return pages.call(c);
+    if (b === 'saida' && me.role === 'admin') return pages.exit(c);
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice);
     if (b === 'fotos' && me.role === 'admin') return pages.photos(notice, c);
     if (b === 'sala' && me.role === 'admin') return pages.room(c);
@@ -592,6 +602,18 @@ async function confirmScan(token) {
     throw e;
   }
   return go('/equipe', p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
+}
+// Saída sem QR Code, só do administrador. O registro diz que foi manual e quem liberou.
+async function confirmExit(id, person) {
+  const [c, p] = await Promise.all([get('children', id), person !== 'outra' && get('people', person)]);
+  if (!c || !presence(c).inside) return open();
+  if (person !== 'outra' && p?.uid !== c.uid) throw new Invalid('Escolha quem levou a criança.');
+  const log = newId();
+  const batch = fb.writeBatch(db);
+  batch.update(ref('children', id), { inside_at: null, last_scan: log });
+  batch.set(ref('pickups', log), { uid: c.uid, kind: 'retirada', child_id: id, child: c.name, person_name: p ? p.name : v.NOT_TOLD, relation: p ? p.relation : '', at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
+  await batch.commit();
+  return go('/equipe', `Saída de ${c.name} registrada.`);
 }
 // Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
 async function erase(name, id) {
@@ -709,6 +731,7 @@ async function submit(path, f) {
     else if (a === 'filhos' && c === 'excluir') { await eraseHistory((x) => x.child_id === b); await erase('children', b); go('/', 'Cadastro da criança excluído.'); }
     else if (a === 'filhos') await saveChild(f, b);
     else if (b === 'confirmar') await confirmScan(c);
+    else if (b === 'saida') await confirmExit(c, f.person);
     else if (b === 'salas') {
       if (d === 'excluir') {
         if ((await list('children', fb.where('room', '==', c))).length) throw new Invalid('Ainda há crianças nesta sala. Mude a sala delas primeiro.');

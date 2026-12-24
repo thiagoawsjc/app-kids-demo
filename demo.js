@@ -89,6 +89,10 @@ const pages = {
     const c = find(db.children, key);
     show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
   },
+  exit(key) {
+    const c = find(db.children, key);
+    show('Dar saída', v.exitPage({ child: { ...withPhoto(c), ...roomOf(c) }, people: db.people.filter((p) => p.can_pickup) }));
+  },
   report(type, back) {
     const kind = TYPES[type] ? type : 'mes';
     const offset = Math.min(0, Number(back) || 0);
@@ -114,7 +118,7 @@ const pages = {
   history(key, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
     const called = db.call_log.filter((k) => k.child_id === key).map((k) => ({ ...k, id: k.at })).reverse();
-    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), ...roomOf(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called, notice }));
+    show('Histórico', v.historyPage({ admin: true, type: kind, child: { ...withPhoto(find(db.children, key)), ...roomOf(find(db.children, key)), stats: statsOf(key) }, rows: byPeriod(kind, db.pickups.filter((k) => k.child_id === key && k.kind === 'entrada'), called), called, notice, moves: db.pickups.filter((k) => k.child_id === key).reverse(), staff: () => self().name }));
   },
   room(key) { show('Editar sala', v.roomPage({ room: find(db.rooms, key) })); },
   scan(key) {
@@ -156,7 +160,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'saida' ? pages.exit(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -239,6 +243,11 @@ async function submit(path, f) {
     find(db.children, x.child_id).inside_at = p.kind === 'entrada' ? x.used_at : null;
     db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
     return pages.staff(p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
+  } else if (b === 'saida') {
+    const kid = find(db.children, c); const p = find(db.people, f.person);
+    kid.inside_at = null;
+    db.pickups.push({ kind: 'retirada', manual: true, child_id: c, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
+    return pages.staff(`Saída de ${kid.name} registrada.`);
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);

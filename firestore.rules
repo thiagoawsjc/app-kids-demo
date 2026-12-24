@@ -105,12 +105,20 @@ service cloud.firestore {
         return changed().hasOnly(['inside_at', 'last_scan']) && p.child_id == id && p.used_at == request.time && p.used_by == me()
           && (p.kind == 'entrada' ? !present(resource.data) && d.inside_at == request.time : present(resource.data) && d.inside_at == null);
       }
+      // Saída sem QR Code: só o administrador, e só junto com o registro de quem liberou (coleção pickups).
+      function released() {
+        let d = request.resource.data;
+        let k = getAfter(/databases/$(database)/documents/pickups/$(d.last_scan)).data;
+        return changed().hasOnly(['inside_at', 'last_scan']) && present(resource.data) && d.inside_at == null
+          && k.child_id == id && k.manual == true && k.at == request.time && k.by == me();
+      }
       allow read: if owns() || isStaff();
       allow create: if verified() && valid() && !request.resource.data.keys().hasAny(['inside_at', 'last_scan']) && request.resource.data.room == null && request.resource.data.consent_at == request.time;
       allow update: if (owns() && valid() && photo_kept(id) && !changed().hasAny(['room', 'consent_at', 'inside_at', 'last_scan']))
         || (isStaff() && changed().hasOnly(['room'])
             && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))))
-        || (isStaff() && scanned());
+        || (isStaff() && scanned())
+        || (isAdmin() && released());
       allow delete: if owns() && !present(resource.data);
       match /private/dados {
         allow get, delete: if verified() && child(id).uid == me();
@@ -202,7 +210,16 @@ service cloud.firestore {
     match /pickups/{id} {
       function child_after(c) { return getAfter(/databases/$(database)/documents/children/$(c)).data; }
       function pass() { return getAfter(/databases/$(database)/documents/passes/$(id)).data; }
+      // Saída liberada pelo administrador, sem QR Code.
+      function released() {
+        let d = request.resource.data; let c = child(d.child_id);
+        return d.keys().hasOnly(['uid', 'kind', 'child_id', 'child', 'person_name', 'relation', 'at', 'by', 'manual'])
+          && d.manual == true && d.kind == 'retirada' && d.at == request.time && d.by == me()
+          && present(c) && child_after(d.child_id).last_scan == id && child_after(d.child_id).inside_at == null
+          && d.uid == c.uid && d.child == c.name && text(d.person_name, 1, 120) && text(d.relation, 0, 60);
+      }
       allow read: if owns() || isStaff();
+      allow create: if isAdmin() && released();
       allow create: if isStaff()
         && request.resource.data.keys().hasOnly(['uid', 'kind', 'child_id', 'child', 'person_name', 'relation', 'at', 'by'])
         && request.resource.data.kind == pass().kind && child_after(pass().child_id).last_scan == id
