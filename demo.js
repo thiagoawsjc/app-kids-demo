@@ -129,7 +129,7 @@ const pages = {
     const offset = Math.min(0, Number(back) || 0);
     const p = period('mes', Date.now(), offset);
     const parent = `${self().name} (${self().relation.toLowerCase()})`;
-    const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at }; }).filter((k) => k.child).reverse();
+    const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at, inside: v.isInside(find(db.children, k.child_id)?.inside_at) }; }).filter((k) => k.child).reverse();
     show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
   },
   manage(notice) {

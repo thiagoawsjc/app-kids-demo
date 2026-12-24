@@ -322,10 +322,11 @@ const pages = {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
-    const [log, last] = await Promise.all([list('call_log', ...range), list('calls', ...range)]);
+    const [log, last, here] = await Promise.all([list('call_log', ...range), list('calls', ...range), list('children', fb.where('inside_at', '>', halfDay()))]);
+    const inside = new Set(here.map((c) => c.id));
     const answers = new Map(last.map((k) => [k.log, ms(k.seen_at)]));
     const names = new Map(await Promise.all([...new Set(log.map((k) => k.uid))].map(async (uid) => { const x = await get('people', uid); return [uid, x && `${x.name} (${x.relation.toLowerCase()})`]; })));
-    const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id) }));
+    const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id), inside: inside.has(k.child_id) }));
     return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
   },
   async calendar(back) {
