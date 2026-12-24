@@ -49,6 +49,7 @@ const ICONS = {
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 1.500h-15z"/><path d="M10 21.300h4"/>',
   calendar: '<rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M3.5 10.500h17M8 3v4M16 3v4"/>',
   chart: '<path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/>',
+  door: '<path d="M6 21V4h12v17M3 21h18M14.500 12v1.500"/>',
   team: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6"/>',
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
@@ -154,8 +155,8 @@ const staffNav = (admin, here) => html`<nav class="menu">${[
   admin ? ['manage', '/equipe/criancas', t('menu_gerenciar')] : ['kids', '/equipe/criancas', t('menu_criancas')], ['me', '/', t('menu_eu')],
 ].map(([key, href, label]) => html`<a href="${href}" class="${key}" ${(here === key || (key === 'kids' && here === 'manage')) ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
-const manageTop = (admin, here, notice, message, title = 'Crianças e salas') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="menu three">${[
-  ['criancas', 'Crianças', 'kids'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
+const manageTop = (admin, here, notice, message, title = 'Crianças') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="menu three">${[
+  ['criancas', 'Crianças', 'kids'], ['salas', 'Salas', 'door'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
 ].map(([key, label, symbol]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[symbol])}<span>${label}</span></a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
@@ -169,7 +170,8 @@ const calledBadge = (s) => s?.calls > 0 && html`<p><span class="badge called">Pa
 const searchBox = html`<div class="search"><label>Buscar criança<input id="busca" type="search" placeholder="Nome da criança ou dos pais" autocomplete="off"></label><p id="achados" class="soft" role="status" hidden></p></div>`;
 const parentsLine = html`<p class="soft parents" hidden></p>`;
 const roomName = (name) => (name ? `Sala ${name}` : 'Sala a definir');
-const roomTitle = (rooms, name) => html`${roomIcon(rooms.find((r) => r.name === name)?.icon)}${roomName(name)}`;
+const roomAges = (r) => r && agesText(r) && html` <span class="ages-of">${agesText(r)}</span>`;
+const roomTitle = (rooms, name) => { const r = rooms.find((x) => x.name === name); return html`${roomIcon(r?.icon)}<span>${roomName(name)}${roomAges(r)}</span>`; };
 // `inside`: crianças que entraram e ainda não saíram, com o nome da sala e o chamado aberto, se houver.
 // `detail` diz a sala de cada criança e o nome de quem confirmou cada leitura.
 function movesByRoom(pickups, rooms, detail) {
@@ -220,10 +222,12 @@ ${recent('pessoa', p.person_id, p.person, p.person_photo, p.person_old)}
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? t('ler_botao_entrada') : t('ler_botao_retirada')}</button></form><a href="/equipe">Cancelar</a></main>`;
 
 const count = (n) => (n === 1 ? '1 criança' : `${n || 'Nenhuma'} ${n ? 'crianças' : 'criança'}`);
+export const roomsPage = ({ children, rooms, notice }) => html`<main>${manageTop(true, 'salas', notice)}
+<div class="row"><h2 class="grow">Salas</h2>${iconLink('plus', 'Adicionar sala', '/equipe/sala/nova', 'fill')}</div>
+${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIcon(r.icon, 'big') || html`<span class="sala big none" aria-hidden="true">${r.name[0]}</span>`}<div class="grow"><strong>${r.name}</strong>${roomAges(r) || html` <a class="ages-of none" href="/equipe/sala/${r.id}">Colocar idade</a>`}<p class="soft">${count(children.filter((c) => c.room === r.name).length).toLowerCase()}</p></div>${iconLink('pencil', `Editar sala ${r.name}`, `/equipe/sala/${r.id}`)}${removeButton(`Remover sala ${r.name}`, `/equipe/salas/${r.id}/excluir`)}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}</main>`;
+
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${manageTop(admin, 'criancas', notice)}
-<div class="row"><h2 class="grow">Salas</h2>${admin && iconLink('plus', 'Adicionar sala', '/equipe/sala/nova', 'fill')}</div>
-${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIcon(r.icon, 'big') || html`<span class="sala big none" aria-hidden="true">${r.name[0]}</span>`}<div class="grow"><strong>${r.name}</strong><p class="soft">${agesText(r) && `${agesText(r)}, `}${count(children.filter((c) => c.room === r.name).length).toLowerCase()}</p></div>${admin && html`${iconLink('pencil', `Editar sala ${r.name}`, `/equipe/sala/${r.id}`)}${removeButton(`Remover sala ${r.name}`, `/equipe/salas/${r.id}/excluir`)}`}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}
-<h2>Crianças</h2>${children.length > 0 && searchBox}
+${admin && html`<h2>Crianças</h2>`}${children.length > 0 && searchBox}
 ${children.map((c) => html`<section class="card" data-child="${c.id}" data-name="${c.name}"><div class="row">${kidPic(c)}<div class="grow"><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}${calledBadge(c.stats)}</div>${iconLink('clock', `Histórico de ${c.name}`, `/equipe/historico/${c.id}`)}</div>${foodNote(c.food)}
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room}, pela idade` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
@@ -237,7 +241,7 @@ export const settingsPage = ({ settings: s, message, notice }) => {
 <label>Parentescos<small>Um em cada linha.</small>${area('relations', o.relations.join('\n'), Math.max(4, o.relations.length + 1), html`required`)}</label>
 <fieldset><legend>Horários do calendário</legend><div class="two"><label>A tarde começa às<input type="time" name="noon" value="${o.noon}" required></label><label>A noite começa às<input type="time" name="evening" value="${o.evening}" required></label></div></fieldset>
 <label class="check"><input type="checkbox" name="rg" value="1" ${o.rg ? html`checked` : ''}><span>Pedir o RG da criança</span></label><button>Salvar</button></form>
-<h2>Também dá para editar</h2><ul class="rooms">${[['criancas', 'Salas, idades e ícones'], ['gerenciar', 'Equipe e acessos'], ['frases', 'Frases e mensagens'], ['aparencia', 'Logotipo, fundo e cores']].map(([key, text]) => html`<li><a href="/equipe/${key}">${text}</a></li>`)}</ul></main>`;
+<h2>Também dá para editar</h2><ul class="rooms">${[['salas', 'Salas, idades e ícones'], ['gerenciar', 'Equipe e acessos'], ['frases', 'Frases e mensagens'], ['aparencia', 'Logotipo, fundo e cores']].map(([key, text]) => html`<li><a href="/equipe/${key}">${text}</a></li>`)}</ul></main>`;
 };
 
 export const lookPage = ({ settings: s, message, notice }) => html`<main>${manageTop(true, 'aparencia', notice, message)}
@@ -283,9 +287,9 @@ const memberFields = (m = {}) => html`<label>Nome<input name="name" value="${m.n
 export const memberPage = ({ member: m }) => html`<main>${staffNav(true, 'manage')}${heading(m ? 'Editar pessoa' : 'Adicionar pessoa', '/equipe/gerenciar')}
 <form method="post" action="/equipe/membros${m ? '/editar' : ''}">${m && html`<input type="hidden" name="old" value="${m.email}">`}${memberFields(m)}<button>${m ? 'Salvar' : 'Adicionar'}</button></form></main>`;
 
-export const roomPage = ({ room: r, message }) => html`<main>${staffNav(true, 'manage')}${heading(r ? 'Editar sala' : 'Nova sala', '/equipe/criancas')}${error(message)}
+export const roomPage = ({ room: r, message }) => html`<main>${staffNav(true, 'manage')}${heading(r ? 'Editar sala' : 'Nova sala', '/equipe/salas')}${error(message)}
 <form method="post" action="/equipe/salas${r && `/${r.id}`}"><label>Nome da sala<input name="name" value="${r?.name}" maxlength="40" required></label>
-<fieldset><legend>Idade das crianças</legend><div class="ages"><label>De<input type="number" name="from" value="${r?.from}" min="0" max="17" inputmode="numeric"></label><label>Até<input type="number" name="to" value="${r?.to}" min="0" max="17" inputmode="numeric"></label><span>anos</span></div><p class="soft">Quem tem esta idade já entra nesta sala. Use 0 para bebês.</p></fieldset>
+<fieldset><legend>Idade das crianças</legend><div class="ages"><label>De<input type="number" name="from" value="${r?.from}" min="0" max="17" inputmode="numeric" required></label><label>Até<input type="number" name="to" value="${r?.to}" min="0" max="17" inputmode="numeric" required></label><span>anos</span></div><p class="soft">Quem tem esta idade já entra nesta sala. Use 0 para bebês.</p></fieldset>
 <fieldset><legend>Ícone da sala</legend>${GROUPS.map(([ages, icons]) => html`<p class="soft">${ages}</p><div class="pick">${Object.entries(icons).map(([key, [name]]) => html`<label><input type="radio" name="icon" value="${key}" ${r?.icon === key ? html`checked` : ''}>${roomIcon(key)}<span>${name}</span></label>`)}</div>`)}</fieldset>
 <button>Salvar</button></form></main>`;
 

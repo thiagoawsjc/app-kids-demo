@@ -119,7 +119,8 @@ const pages = {
     const share = root.querySelector('#enviar');
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
-  rooms() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
+  rooms() { show('Salas', v.roomsPage({ children: db.children.map(roomOf), rooms: db.rooms })); },
+  children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   look(message, notice) { show('Aparência', v.lookPage({ settings: settings(), message, notice })); },
@@ -145,7 +146,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -241,7 +242,7 @@ async function submit(path, f) {
     db.call_log.push({ child_id: c, reason, by_name: self().name, at, first: !callOf(find(db.children, c)) });
     db.calls = [...db.calls.filter((k) => k.id !== c), { id: c, child: find(db.children, c).name, reason, by_name: self().name, at }];
     save(); return pages.call(c);
-  } else if (b === 'criancas') { find(db.children, c).room_id = f.room; save(); return pages.rooms(); }
+  } else if (b === 'criancas') { find(db.children, c).room_id = f.room; save(); return pages.children(); }
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
     db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);

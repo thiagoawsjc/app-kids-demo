@@ -9,6 +9,7 @@ test('a sala vem da idade, e a escolha da equipe vale mais', () => {
   assert.equal(roomFor(null, birth(1), rooms).id, 'b');
   assert.equal(roomFor(null, birth(7), rooms).id, 'g');
   assert.equal(roomFor(null, birth(4), rooms), undefined);
+  assert.equal(roomFor(null, birth(7), [{ id: 't', name: 'Todos', from: 0, to: 17 }, ...rooms]).id, 'g');
   assert.equal(roomFor('s', birth(1), rooms).id, 's');
   assert.equal(roomFor('apagada', birth(1), rooms).id, 'b');
 });

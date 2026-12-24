@@ -357,6 +357,10 @@ const pages = {
   },
   async rooms(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
+    return () => show('Salas', v.roomsPage({ notice, children: children.map((c) => roomOf(c, rooms)), rooms: rooms.sort(byName) }));
+  },
+  async children(notice) {
+    const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
     const stats = await allStats(children.map((c) => c.id));
     const family = (id) => children.find((c) => c.id === id)?.uid;
     return () => { show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room, ...roomOf(c, rooms), stats: stats.get(c.id) })), rooms: rooms.sort(byName) }));
@@ -428,7 +432,8 @@ async function route(path, notice) {
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
     if (b === 'ler') return pages.scan(c);
-    if (b === 'criancas') return pages.rooms(notice);
+    if (b === 'criancas') return pages.children(notice);
+    if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'aparencia' && me.role === 'admin') return pages.look(notice);
     if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
@@ -664,7 +669,7 @@ async function submit(path, f) {
       if (d === 'excluir') {
         if ((await list('children', fb.where('room', '==', c))).length) throw new Invalid('Ainda há crianças nesta sala. Mude a sala delas primeiro.');
         await fb.deleteDoc(ref('rooms', c));
-        go('/equipe/criancas', 'Sala removida.');
+        go('/equipe/salas', 'Sala removida.');
         return;
       }
       const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
@@ -672,7 +677,7 @@ async function submit(path, f) {
       if (wrong) throw new Invalid(wrong);
       if ((await list('rooms')).some((r) => r.id !== c && r.name.toLowerCase() === name.toLowerCase())) throw new Invalid(`A sala ${name} já existe.`);
       await fb.setDoc(ref('rooms', c || newId()), data);
-      go('/equipe/criancas', c ? 'Sala salva.' : `Sala ${name} adicionada.`);
+      go('/equipe/salas', c ? 'Sala salva.' : `Sala ${name} adicionada.`);
     } else if (b === 'chamar') {
       const child = await get('children', c);
       const detail = cleanText(f.detail, 200);

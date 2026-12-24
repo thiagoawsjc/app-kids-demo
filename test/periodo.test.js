@@ -8,6 +8,9 @@ test('períodos no horário de São Paulo', () => {
   assert.equal(period('mes', at('2027-01-01T00:10:00')).label, 'janeiro de 2027');
   assert.equal(period('mes', at('2027-01-31T12:00:00'), -1).label, 'dezembro de 2026');
   assert.equal(period('ano', at('2027-01-01T00:10:00'), -1).label, '2026');
+  assert.equal(period('dia', at('2026-12-24T23:59:00')).label, 'Quinta, 24/12/2026');
+  assert.equal(period('dia', at('2027-01-01T00:00:00'), -1).label, 'Quinta, 31/12/2026');
+  assert.equal(period('dia', at('2026-12-24T10:00:00')).end - period('dia', at('2026-12-24T10:00:00')).start, 24 * 3600e3);
   assert.equal(period('semana', at('2026-12-26T23:59:00')).label, '20/12 a 26/12/2026');
   assert.equal(period('semana', at('2026-12-27T00:00:00')).label, '27/12 a 02/01/2027');
   const p = period('semana', at('2026-12-23T10:00:00'));

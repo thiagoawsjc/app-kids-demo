@@ -39,12 +39,12 @@ export function agesText({ from, to }) {
   const years = (n) => (n === 1 ? '1 ano' : `${n} anos`);
   return from === to ? (from ? years(from) : 'menos de 1 ano') : from ? `${from} a ${years(to)}` : `até ${years(to)}`;
 }
-// A sala escolhida pela equipe. Sem escolha, vale a sala da idade da criança.
+// A sala escolhida pela equipe. Sem escolha, vale a sala da idade da criança; se duas servem, a de faixa mais estreita.
 export function roomFor(room, birth, rooms) {
   const chosen = room && rooms.find((r) => r.id === room);
   if (chosen) return chosen;
   const { years } = ageOn(birth);
-  return rooms.filter((r) => known(r.from) && known(r.to) && years >= r.from && years <= r.to).sort((a, b) => a.from - b.from || a.name.localeCompare(b.name, 'pt-BR'))[0];
+  return rooms.filter((r) => known(r.from) && known(r.to) && years >= r.from && years <= r.to).sort((a, b) => (a.to - a.from) - (b.to - b.from) || a.from - b.from || a.name.localeCompare(b.name, 'pt-BR'))[0];
 }
 // Lê o formulário da sala. Devolve { problem } ou os dados prontos para gravar.
 export function readRoom(f, name) {
