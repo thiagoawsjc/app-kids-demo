@@ -17,7 +17,7 @@ import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
-import { openInside } from './salinhas.js';
+import { openInside, openMoves, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -249,7 +249,7 @@ async function sessionsIn(start, end, coming) {
   const [events, moves, calls, rooms] = await Promise.all([freshEvents(), list('pickups', ...range), list('call_log', ...range), list('rooms')]);
   const kids = new Map(await Promise.all([...new Set([...moves, ...calls].map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
   rooms.sort(byName);
-  return { rooms, list: sessions({ moves: moves.map(times), calls: calls.map(times), events, rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
+  return { rooms, kids, pickups: moves.map(times), list: sessions({ moves: moves.map(times), calls: calls.map(times), events, rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
 }
 const GONE = ['Cadastro não encontrado', 'A família pode ter excluído o cadastro desta criança.'];
 // Tudo de uma criança: presenças e chamados, do mais novo para o mais antigo. Vale para o histórico e para a ficha.
@@ -405,7 +405,10 @@ const pages = {
         if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala);
         if (e.target.open && !day.loaded && me.can('report')) loadDay(e.target);
       }, true);
-      root.querySelector('#totais')?.addEventListener('click', async (e) => { if (e.target.closest('[data-salinhas]')) day.popup = await popInside(day); });
+      setupTiles(root, async (tile) => {
+        if (tile === 'salinhas') day.popup = await popInside(day);
+        else await openMoves(tile, async () => { if (!day.loaded) await loadMoves(day); const { detail, ...now } = dayData(day); return { ...now, ...detail }; }, { image, go, explain });
+      });
       if (me.can('report')) setupDay();
       day.search = setupSearch(root, searchBy(familyOf(day)));
       root.querySelector('#busca').addEventListener('input', day.search);
@@ -415,8 +418,14 @@ const pages = {
   async day(date) {
     const start = Date.parse(`${date}T00:00:00-03:00`);
     if (!/^20\d\d-\d\d-\d\d$/.test(date || '') || Number.isNaN(start)) return () => problem('Dia não encontrado', 'Confira a data escolhida.');
-    const { rooms, list: found } = await sessionsIn(start, start + 864e5, true);
-    return () => { show('Resumo do dia', v.pastPage({ admin: me.role === 'admin', day: date, list: found, rooms })); setupDay(); };
+    const { rooms, kids, pickups, list: found } = await sessionsIn(start, start + 864e5, true);
+    return () => { show('Resumo do dia', v.pastPage({ admin: me.role === 'admin', day: date, list: found, rooms, pickups }));
+      setupDay();
+      setupTiles(root, (tile) => openMoves(tile, async () => {
+        const names = new Map(await Promise.all([...new Set(pickups.map((k) => k.by))].map(async (uid) => [uid, await nameOf(uid)])));
+        return { rooms, pickups, kid: (id) => kids.get(id) && remember([kids.get(id)])[0], room: (id) => roomOf(kids.get(id), rooms).room, staff: (uid) => names.get(uid) || 'equipe' };
+      }, { image, go, explain }));
+    };
   },
   camera() {
     return () => {

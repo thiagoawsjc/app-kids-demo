@@ -220,15 +220,34 @@ const moveCard = (k, staff, when = time) => {
   return html`<div class="move"><p><span class="${isEntry(k) ? 'came' : 'left'}">${isEntry(k) ? 'Entrou' : 'Saiu'}</span> <strong>${when(k.at)}</strong></p><dl>${lines.map(([label, value]) => html`<dt>${label}</dt><dd>${value}</dd>`)}</dl></div>`;
 };
 const leftToday = ({ inside, pickups }) => new Set(pickups.filter((k) => !isEntry(k) && !inside.some((c) => c.id === k.child_id)).map((k) => k.child_id)).size;
-const facts = (entered, out, tap) => html`<div class="facts three"><div>${t('resumo_entraram')}<strong>${entered}</strong></div><div>${t('resumo_sairam')}<strong>${out}</strong></div><div${tap && html` class="tap"`}>${t('resumo_faltam')}<strong>${entered - out}</strong>${tap && html`<button type="button" data-salinhas aria-label="Ver as crianças que estão nas salinhas"></button>`}</div></div>`;
+// Os quadros do dia. Tocar em um abre as crianças dele em uma janela (salinhas.js); quem ainda está nas salas só existe hoje.
+const facts = (entered, out, now) => { const tile = (label, n, key, name) => html`<div${key && html` class="tap"`}>${label}<strong>${n}</strong>${key && html`<button type="button" data-quadro="${key}" aria-label="${name}"></button>`}</div>`; return html`<div class="facts three">${tile(t('resumo_entraram'), entered, 'entrou', 'Ver as crianças que entraram')}${tile(t('resumo_sairam'), out, 'saiu', 'Ver as crianças que saíram')}${tile(t('resumo_faltam'), entered - out, now && 'salinhas', 'Ver as crianças que estão nas salinhas')}</div>`; };
 export const dayFacts = (day) => allowed('report') && facts(day.inside.length + leftToday(day), leftToday(day), true);
+// Quem entrou ou saiu no dia, uma vez cada: vale a última entrada ou saída. `kid`, `room` e `staff` buscam pelo código.
+export function dayKids(kind, { inside = [], pickups, kid, room, staff }) {
+  const last = (type) => new Map([...pickups].filter((k) => isEntry(k) === type).sort((a, b) => a.at - b.at).map((k) => [k.child_id, k]));
+  const [came, went] = [last(true), last(false)];
+  const here = new Map(inside.map((c) => [c.id, c]));
+  const ids = [...new Set([...here.keys(), ...came.keys(), ...went.keys()])].filter((id) => kind === 'entrou' || (went.has(id) && !here.has(id) && !(came.get(id)?.at > went.get(id).at)));
+  return ids.map((id) => {
+    const k = (kind === 'entrou' ? came : went).get(id);
+    const at = k?.at || here.get(id)?.inside_at;
+    const line = kind === 'entrou' ? html`${at ? html`Entrou às <strong>${time(at)}</strong>` : 'Sem entrada registrada'}${k && html`<br>Recebeu: ${staff(k.by)}`}` : html`Saiu às <strong>${time(at)}</strong><br>Levou: ${k.person_name}${k.relation && ` (${k.relation.toLowerCase()})`}`;
+    return { ...kid(id), id, name: kid(id)?.name || k?.child || here.get(id)?.name, room: here.get(id)?.room || room(id) || null, line };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+export const movesPop = ({ kind, kids, rooms }) => html`<div class="row"><h2 class="grow">${kind === 'entrou' ? 'Entraram' : 'Saíram'}: ${kidsNow(kids.length)}</h2></div>
+<div class="room-list">${byRoom(kids, rooms).map(([name, list]) => { const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kidsNow(list.length)}</span>`;
+  return list.length ? html`<details class="room-fold"><summary>${head}</summary><ul>${list.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">${c.line}</p></div></li>`)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`; })}</div>`;
+const byRoom = (kids, rooms) => [...rooms.map((r) => r.name), null].map((name) => [name, kids.filter((c) => (c.room || null) === name)]).filter(([name, list]) => name || list.length);
 // O que abre ao tocar no quadro de quem ainda está nas salas (salinhas.js). A saída por aqui é só do administrador.
 export const pickOptions = (people) => html`<option value="">Escolha</option>${people.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}<option value="outra">${NOT_TOLD}</option>`;
+const kidsNow = (n) => (n === 1 ? '1 criança' : `${n} crianças`);
 export function insidePop({ inside, rooms, admin, notice, open }) {
   const kid = (c) => { const line = html`${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth ? ageText(c.birth) : `Desde ${time(c.inside_at)}`}</small></span>`; return may(admin, 'manual') ? html`<li><details class="kid-out" data-crianca="${c.id}"><summary aria-label="Dar saída de ${c.name}">${line}<span class="mini out">Dar saída</span></summary><form><label>Quem levou a criança<select name="person" required><option value="">Carregando…</option></select></label><button class="out">Confirmar saída</button></form></details></li>` : html`<li class="row">${line}</li>`; };
   return html`<div class="row"><h2 class="grow">Nas salinhas</h2></div>${notice && html`<p class="msg" role="status">${notice}</p>`}
-<div class="room-list">${[...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]).filter(([name, kids]) => name || kids.length).map(([name, kids]) => {
-    const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kids.length === 1 ? '1 criança' : `${kids.length} crianças`}</span>`;
+<div class="room-list by-state">${byRoom(inside, rooms).map(([name, kids]) => {
+    const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kidsNow(kids.length)}</span>`;
     return kids.length ? html`<details class="room-fold busy" data-abre="${name || '-'}" ${open?.has(name || '-') && html`open`}><summary>${head}</summary><ul>${kids.map(kid)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
   })}</div>`;
 }
@@ -247,11 +266,11 @@ const unanswered = (list) => list.some((c) => c.call && !c.call.seen_at) && html
 // As salas com quem está agora e, depois, quem já saiu (`gone`, só no culto de hoje).
 function roomsNow({ key, inside, gone = [], rooms, openRooms, empty = true, visits: found = new Map(), ...day }) {
   const kid = (c, left) => kidFold(c, { key, openRooms, visit: found.get(c.id), left, ...day });
-  return html`<div class="room-list">${[...rooms.map((r) => r.name), null].map((name) => ({ name, here: inside.filter((c) => (c.room || null) === name), left: gone.find((r) => r.name === name)?.kids || [] }))
+  return html`<div class="room-list by-state">${[...rooms.map((r) => r.name), null].map((name) => ({ name, here: inside.filter((c) => (c.room || null) === name), left: gone.find((r) => r.name === name)?.kids || [] }))
     .filter((r) => r.here.length || r.left.length || (empty && r.name)).map(({ name, here, left }) => {
       const id = `${key} ${name || ''}`;
-      const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${unanswered(here)}<span class="${here.length || left.length ? '' : 'soft'}">${count(here.length + left.length)}</span>${left.length > 0 && html`<small class="soft">${left.length} já ${left.length === 1 ? 'saiu' : 'saíram'}</small>`}</span>`;
-      return here.length || left.length ? html`<details class="room-fold" data-group data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${head}</summary><ul>${here.map((c) => kid(c, false))}${left.map((c) => kid({ ...day.detail.kid(c.id), id: c.id, name: c.name, inside_at: null }, true))}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
+      const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${unanswered(here)}<span>${kidsNow(here.length)}</span>${left.length > 0 && html`<small class="soft">${left.length} já ${left.length === 1 ? 'saiu' : 'saíram'}</small>`}</span>`;
+      return here.length || left.length ? html`<details class="room-fold ${here.length ? 'busy' : 'empty'}" data-group data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${head}</summary><ul>${here.map((c) => kid(c, false))}${left.map((c) => kid({ ...day.detail.kid(c.id), id: c.id, name: c.name, inside_at: null }, true))}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
     })}</div>`;
 }
 const todayEvent = (at, events) => { const e = eventOf(at, events); return e?.day === today() ? e : null; };
@@ -290,12 +309,10 @@ export const todayCards = (day) => (allowed('report') ? day.events.filter((e) =>
 const dayField = (value) => html`<label class="pick-day">Ver o resumo do dia<input type="date" id="dia" value="${value}" required></label>`;
 export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div class="row"><h1 class="grow">${t('resumo_titulo')}</h1>${allowed('report') && html`${iconLink('calendar', 'Calendário', '/equipe/calendario')}${iconLink('chart', 'Relatório de presenças', '/equipe/relatorio')}`}</div>${allowed('report') && html`${dayField(today())}<div id="totais">${dayFacts(day)}</div><div id="cultos" class="stack">${eventFolds({ ...day, admin })}</div>`}${searchBox}<div id="agora" class="stack">${daySection({ ...day, admin })}</div></main>`;
 // O resumo de outro dia: os cultos dele, com as salas e as crianças.
-export const pastPage = ({ admin, day: value, list, rooms }) => {
-  const visits = list.flatMap((s) => s.rooms.flatMap((r) => r.kids));
-  const kids = new Map(visits.map((c) => [c.id, false]));
-  for (const c of visits.reverse()) if (c.visits.length) kids.set(c.id, Boolean(c.visits.at(-1).out));
+export const pastPage = ({ admin, day: value, list, rooms, pickups }) => {
+  const [entered, out] = ['entrou', 'saiu'].map((kind) => dayKids(kind, { pickups, kid: () => null, room: () => null, staff: () => '' }).length);
   const date = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(`${value}T00:00:00Z`));
-  return html`<main>${staffNav(admin, 'now')}${heading('Resumo do dia', '/equipe')}${dayField(value)}<h2>${date[0].toUpperCase()}${date.slice(1)}</h2>${facts(kids.size, [...kids.values()].filter(Boolean).length)}
+  return html`<main>${staffNav(admin, 'now')}${heading('Resumo do dia', '/equipe')}${dayField(value)}<h2>${date[0].toUpperCase()}${date.slice(1)}</h2><div id="totais">${facts(entered, out)}</div>
 ${list.length ? html`<div class="room-list report">${list.map((s) => sessionFold(s, rooms))}</div>` : html`<p class="soft">Nenhum culto cadastrado e nenhuma criança neste dia.</p>`}<a class="btn alt" href="/equipe">Voltar para hoje</a></main>`;
 };
 

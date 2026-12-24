@@ -1,7 +1,12 @@
-// Janela "Nas salinhas": as salas, quem ainda está em cada uma e a saída sem QR Code, sem trocar de tela.
+// As janelas dos quadros do dia. Em "Nas salinhas": as salas, quem ainda está em cada uma e a saída sem QR Code, sem trocar de tela.
 import { html } from './html.js';
-import { insidePop, pickOptions } from './views.js';
+import { dayKids, insidePop, movesPop, pickOptions } from './views.js';
 import { openSheet } from './tela.js';
+
+// Quem entrou ou saiu. `load` busca o dia: rooms, pickups, inside e como achar cada criança (dayKids).
+export const openMoves = (kind, load, sheet) => openSheet(async () => { const day = await load(); return movesPop({ kind, rooms: day.rooms, kids: dayKids(kind, day) }); }, { ...sheet, label: kind === 'entrou' ? 'Crianças que entraram' : 'Crianças que saíram' });
+// `open` recebe o quadro tocado: entrou, saiu ou salinhas.
+export const setupTiles = (box, open) => box.querySelector('#totais')?.addEventListener('click', (e) => { const tile = e.target.closest('[data-quadro]'); if (tile) open(tile.dataset.quadro); });
 
 // `data` traz o dia como está agora, `people` quem pode retirar a criança, e `leave` registra a saída e devolve o recado.
 export async function openInside({ data, people, leave, sheet }) {

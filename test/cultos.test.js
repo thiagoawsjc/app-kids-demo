@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { eventList, eventOf, eventTotals, presences, readEvent } from '../cultos.js';
 import { callsByEvent } from '../relatorio.js';
 import { today } from '../validate.js';
-import { backTo, daySection, eventNow, noCallEvent, noEvent, scanProblem, insidePop, todayCards } from '../views.js';
+import { backTo, dayKids, movesPop, daySection, eventNow, noCallEvent, noEvent, scanProblem, insidePop, todayCards } from '../views.js';
 
 const at = (s) => Date.parse(`2026-12-27T${s}:00-03:00`);
 const events = eventList({ b: { name: 'Noite', day: '2026-12-27', from: '19:00', to: '21:00' }, a: { name: 'Cedo', day: '2026-12-27', from: '09:00', to: '11:00' }, c: { name: 'Tarde', day: '2026-12-27', from: '11:00', to: '12:30' }, x: null });
@@ -79,4 +79,13 @@ test('nas salinhas: as salas com quem está agora, e a saída só para o adminis
   assert.match(teacher, /Lia/);
   assert.doesNotMatch(teacher, /Dar saída|<form/);
   assert.match(String(insidePop({ ...data, inside: [] })), /Kids 1[^]*0 crianças[^]*Kids 2[^]*0 crianças/);
+});
+test('entrou e saiu: uma vez cada criança, com a última hora e a pessoa certa', () => {
+  const k = (kind, id, s, by, person_name) => ({ kind, child_id: id, child: id, at: at(s), by, person_name, relation: 'Avô' });
+  const day = { inside: [{ id: 'lia', name: 'lia', room: 'Kids 1', inside_at: at('10:30') }], pickups: [k('entrada', 'lia', '09:00', 'bia', 'Ana'), k('retirada', 'lia', '09:40', 'bia', 'Rui'), k('entrada', 'lia', '10:30', 'leo', 'Ana'), k('entrada', 'davi', '09:05', 'leo', 'Ana'), k('retirada', 'davi', '11:00', 'bia', 'Rui')], kid: (id) => ({ id, name: id }), room: () => 'Kids 2', staff: (by) => by };
+  const [came, went] = ['entrou', 'saiu'].map((kind) => dayKids(kind, day));
+  assert.deepEqual([came.map((c) => c.id), went.map((c) => c.id)], [['davi', 'lia'], ['davi']]);
+  assert.match(String(came[1].line), /10:30[^]*Recebeu: leo/);
+  assert.match(String(went[0].line), /11:00[^]*Levou: Rui \(avô\)/);
+  assert.match(String(movesPop({ kind: 'saiu', kids: went, rooms: [{ name: 'Kids 2' }] })), /Saíram: 1 criança[^]*Kids 2[^]*davi/);
 });

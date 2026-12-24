@@ -12,7 +12,7 @@ import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
-import { openInside } from './salinhas.js';
+import { openInside, openMoves, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -105,9 +105,10 @@ const pages = {
     const data = () => ({ admin: true, events: eventList(db.settings.events), rooms: db.rooms, parent: () => `${self().name} (${self().relation.toLowerCase()})`, detail: { kid: (key) => withPhoto(find(db.children, key)), log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) });
     show('Gestão Kids', v.dayPage({ ...data(), notice }));
-    root.querySelector('#totais').addEventListener('click', (e) => {
-      if (!e.target.closest('[data-salinhas]')) return;
-      openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, person) => { const done = manualMove('saida', key, person); pages.staff(); return done; }, sheet: { image, go, explain: (x) => String(x) } });
+    const sheet = { image, go, explain: (x) => String(x) };
+    setupTiles(root, (tile) => {
+      if (tile !== 'salinhas') return openMoves(tile, () => { const { detail, ...now } = data(); return { ...now, ...detail }; }, sheet);
+      return openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, person) => { const done = manualMove('saida', key, person); pages.staff(); return done; }, sheet });
     });
     search();
     setupDay();
@@ -139,7 +140,13 @@ const pages = {
     if (closed) return show('Dar entrada', v.noEventPage({ problem: closed, admin: true, title: 'Dar entrada', up: '/equipe/criancas', back: `entrada~${key}` }));
     show(kind === 'entrada' ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...withPhoto(c), ...roomOf(c) }, people: db.people.filter((p) => p.can_pickup) }));
   },
-  day(date) { show('Resumo do dia', v.pastPage({ admin: true, day: date, rooms: db.rooms, list: sessionsIn(dayStart(date), dayStart(date) + 864e5, true) })); setupDay(); },
+  day(date) {
+    const start = dayStart(date);
+    const pickups = moves().filter((k) => k.at >= start && k.at < start + 864e5);
+    show('Resumo do dia', v.pastPage({ admin: true, day: date, rooms: db.rooms, pickups, list: sessionsIn(start, start + 864e5, true) }));
+    setupDay();
+    setupTiles(root, (tile) => openMoves(tile, () => ({ rooms: db.rooms, pickups, kid: (key) => withPhoto(find(db.children, key)), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }), { image, go, explain: (x) => String(x) }));
+  },
   report(type, back) {
     const filter = filterOf(type, back);
     show('Relatório', v.reportPage({ admin: true, filter, rooms: db.rooms, list: sessionsIn(filter.start, filter.end) }));
