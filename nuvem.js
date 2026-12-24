@@ -11,7 +11,7 @@ import { eventList, eventStart, eventOf, opens, presences, readEvent } from './c
 import { byFamily, setupFamilies, setupAlbum, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
-import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
+import { Invalid, listen, onLeave, openSheet, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
@@ -252,7 +252,8 @@ function drawDay(day) {
   day.search();
   day.popup?.refresh();
 }
-const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quando a tela se atualiza
+const openRooms = new Set(); // salas abertas na gestão: continuam abertas quando a tela se atualiza e recolhem ao sair dela
+onLeave(() => openRooms.clear());
 function dayData(day) {
   const { log, pickups, inside, rooms, calls, stats, loaded, kids: known, staff } = day;
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
@@ -861,7 +862,12 @@ async function access(path, f) {
   const page = { '/criar': [n.createPage, 'Criar conta'], '/senha': [n.resetPage, 'Trocar a senha'] }[path] || [n.enterPage, 'Entrar'];
   localStorage.setItem(LOGIN_DAY, today());
   try {
-    if (path === '/google') return await fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+    if (path === '/google') {
+      const before = auth.currentUser?.uid;
+      await fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+      if (before === auth.currentUser.uid) await checkVerified(); // esperava o link do e-mail e entrou com o Google: a conta é a mesma, então o Firebase não avisa
+      return null;
+    }
     if (!email) throw new Invalid('Confira o e-mail digitado.');
     if (path === '/senha') {
       try { await fb.sendPasswordResetEmail(auth, email, { url: site }); } catch (e) { if (e.code !== 'auth/user-not-found') throw e; }

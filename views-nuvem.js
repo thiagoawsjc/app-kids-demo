@@ -14,15 +14,17 @@ ${canSave ? html`<label class="check"><input type="checkbox" name="save" value="
 <a class="btn alt" href="/criar">${t('entrar_criar')}</a><a href="/senha">${t('entrar_esqueci')}</a></main>`;
 
 export const createPage = ({ message, email, google }) => html`<main><h1>${t('criar_titulo')}</h1><p class="soft">${t('criar_texto')}</p>${alert(message)}
+${google && html`${googleButton}<p class="ou">ou use seu e-mail</p>`}
 <form method="post" action="/criar">${emailField(email)}
 <label>Crie uma senha<small>Use 8 letras ou números, ou mais.</small><input type="password" name="password" minlength="8" autocomplete="new-password" required></label><button>Criar conta</button></form>
-${google && html`<p class="ou">ou</p>${googleButton}`}<a href="/entrar">Já tenho conta</a></main>`;
+<a href="/entrar">Já tenho conta</a></main>`;
 
 export const resetPage = ({ message, email }) => html`<main><h1>${t('senha_titulo')}</h1><p class="soft">${t('senha_texto')}</p>${alert(message)}
 <form method="post" action="/senha">${emailField(email)}<button>Receber link</button></form><a href="/entrar">Voltar</a></main>`;
 
-export const verifyPage = ({ email, message, ok }) => html`<main><h1>${t('confirmar_titulo')}</h1>
-<p>${t('confirmar_texto', { email })}</p><p class="msg warn">${t('confirmar_dica')}</p>${alert(message, ok)}
+export const verifyPage = ({ email, message, ok, google }) => html`<main><h1>${t('confirmar_titulo')}</h1>
+<p>${t('confirmar_texto', { email })}</p><div class="msg warn spam"><strong>${t('confirmar_spam')}</strong><p>${t('confirmar_dica')}</p></div>${alert(message, ok)}
 <form method="post" action="/confirmado"><button>Já confirmei</button></form>
 <form method="post" action="/reenviar"><button class="alt">Enviar o link de novo</button></form>
+${google && html`<p class="ou">${t('confirmar_google')}</p>${googleButton}`}
 <form method="post" action="/sair"><button class="link">Usar outro e-mail</button></form></main>`;

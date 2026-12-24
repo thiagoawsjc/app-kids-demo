@@ -66,6 +66,7 @@ const ICONS = {
   chart: '<path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/>',
   door: '<path d="M6 21V4h12v17M3 21h18M14.500 12v1.500"/>',
   team: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6"/>',
+  camera: '<path d="M4 8h3.500l1.500-2.500h6L16.500 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.300"/>',
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
   look: '<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18c1.600 0 2.500-1.300 2.500-3 0-5-3.800-9-8.500-9z"/><path d="M8 11.500h.01M11 7.800h.01M15.500 9h.01"/>',
@@ -109,10 +110,11 @@ export const codePage = ({ manual, action, target, hidden, message, back }) => h
 
 const must = (key) => required(key) && html`required`;
 const free = (key) => !required(key) && html`<small>Opcional</small>`;
-const photoField = (row, text, key) => html`<div class="crop" data-photo="${row?.has_photo && row.photo}"><label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : `${t('foto_dica')}${required(key) ? '' : ' Opcional.'}`}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${!row?.has_photo && must(key)}></label>
+const photoField = (row, text, key) => html`<div class="crop" data-photo="${row?.has_photo && row.photo}"><label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : `${t('foto_dica')}${required(key) ? '' : ' Opcional.'}`}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" tabindex="-1" ${!row?.has_photo && must(key)}></label>
+<div class="photo-from"><button type="button" class="alt" data-camera="${key === 'child_photo' ? 'environment' : 'user'}">${icon(ICONS.camera)}Tirar foto</button><button type="button" class="alt" data-galeria>${icon(ICONS.photo)}Escolher foto</button></div>
 <div class="stage" hidden><canvas width="500" height="500" tabindex="-1" role="img" aria-label="Prévia da foto. Use as setas para mover."></canvas></div>
 <div class="tools" hidden><p class="soft center">Arraste a foto para centralizar o rosto no círculo.</p><label>Zoom<input type="range" min="1" max="4" step="0.01" value="1"></label></div>
-<button class="alt" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
+<button class="alt adjust" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
 
 export const personPage = ({ person: p = {}, self, message, action, id }) => html`<main>
 <div>${heading(self ? t('pessoa_eu') : id ? 'Editar responsável' : p.relation === 'Mãe' ? 'Cadastrar a mãe' : t('pessoa_novo'), '/')}<p class="soft">${self ? t('pessoa_eu_texto') : t('pessoa_texto')}</p></div>${error(message)}
@@ -267,7 +269,7 @@ function kidFold(c, { key, admin, detail, moves, parent, openRooms, visit, left 
   const id = `${key} ${c.id}`;
   const mine = moves.filter((k) => k.child_id === c.id && (!visit || visit.visits.some((p) => p.at === k.at || p.out === k.at))).sort((a, b) => a.at - b.at);
   const family = parent?.(c.id);
-  return html`<li data-child="${c.id}" data-name="${c.name}" class="${visit?.calls.length || c.call ? 'was-called' : ''}"><details class="kid-fold" data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth && ageText(c.birth)}${family && `${c.birth ? ', ' : ''}${family}`}</small></span>${left ? html`<small class="soft">Já saiu</small>` : unanswered([c])}</summary>
+  return html`<li data-child="${c.id}" data-name="${c.name}" class="${visit?.calls.length || c.call ? 'was-called' : ''}${left ? ' gone' : ''}"><details class="kid-fold" data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth && ageText(c.birth)}${family && `${c.birth ? ', ' : ''}${family}`}</small></span>${left ? html`<small class="soft">Já saiu</small>` : unanswered([c])}</summary>
 <div class="stack">${foodNote(c.food)}
 ${detail && mine.length ? mine.map((k) => moveCard(k, detail.staff, time, admin)) : c.inside_at && html`<p>Entrou às <strong>${time(c.inside_at)}</strong></p>`}
 ${visit?.calls.map((k) => html`<p>Pais chamados às <strong>${time(k.at)}</strong>: ${k.reason}</p>`)}${!left && c.call?.seen_at && html`<p class="in">Responsável respondeu às ${time(c.call.seen_at)}</p>`}
@@ -275,9 +277,11 @@ ${visit?.calls.map((k) => html`<p>Pais chamados às <strong>${time(k.at)}</stron
 }
 const unanswered = (list) => list.some((c) => c.call && !c.call.seen_at) && html`<span class="dot">sem resposta</span>`;
 // As salas com quem está agora e, depois, quem já saiu (`gone`, só no culto de hoje).
+// Na sala: primeiro quem ainda está nela, no fim quem já saiu, os dois em ordem alfabética.
+const abc = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
 function roomsNow({ key, inside, gone = [], rooms, openRooms, empty = true, visits: found = new Map(), ...day }) {
   const kid = (c, left) => kidFold(c, { key, openRooms, visit: found.get(c.id), left, ...day });
-  return html`<div class="room-list by-state">${[...rooms.map((r) => r.name), null].map((name) => ({ name, here: inside.filter((c) => (c.room || null) === name), left: gone.find((r) => r.name === name)?.kids || [] }))
+  return html`<div class="room-list by-state">${[...rooms.map((r) => r.name), null].map((name) => ({ name, here: abc(inside.filter((c) => (c.room || null) === name)), left: abc(gone.find((r) => r.name === name)?.kids || []) }))
     .filter((r) => r.here.length || r.left.length || (empty && r.name)).map(({ name, here, left }) => {
       const id = `${key} ${name || ''}`;
       const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${unanswered(here)}<span>${kidsNow(here.length)}</span>${left.length > 0 && html`<small class="soft">${left.length} já ${left.length === 1 ? 'saiu' : 'saíram'}</small>`}</span>`;

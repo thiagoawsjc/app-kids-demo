@@ -76,7 +76,12 @@ export function tell(message) {
   setTimeout(() => toast.remove(), 5000);
 }
 
-const unfolded = new Set(); // listas do relatório que a pessoa abriu: continuam abertas ao voltar para a tela
+// Tudo que abre e fecha começa recolhido. O que a pessoa abriu só continua aberto enquanto ela está na mesma tela: sair e voltar recolhe.
+const unfolded = new Set();
+// Trocar de período no relatório não é sair da tela.
+const screenOf = (url) => (url.split('#')[1] || '').split('/').slice(0, 3).join('/');
+export const onLeave = (forget) => addEventListener('hashchange', (e) => { if (screenOf(e.oldURL) !== screenOf(e.newURL)) forget(); });
+onLeave(() => unfolded.clear());
 export const unfold = (box) => box.querySelectorAll('[data-chave]').forEach((x) => { x.open = unfolded.has(x.dataset.chave); });
 root.addEventListener('toggle', (e) => { const { chave } = e.target.dataset; if (chave) unfolded[e.target.open ? 'add' : 'delete'](chave); }, true);
 

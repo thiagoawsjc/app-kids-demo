@@ -30,7 +30,7 @@ async function open(source) {
 }
 
 export function setupCrop(box) {
-  const [file, stage, canvas, tools, zoom, start, draft] = ['[type=file]', '.stage', 'canvas', '.tools', '[type=range]', 'button', '[name=photo_draft]'].map((s) => box.querySelector(s));
+  const [file, stage, canvas, tools, zoom, start, draft] = ['[type=file]', '.stage', 'canvas', '.tools', '[type=range]', '.adjust', '[name=photo_draft]'].map((s) => box.querySelector(s));
   const original = { photo: box.dataset.photo, draft: draft.value };
   const fingers = new Map();
   let image; let x; let y; let active = false; let turn = 0;
@@ -66,6 +66,12 @@ export function setupCrop(box) {
   }
 
   file.addEventListener('change', () => (file.files[0] ? load(file.files[0], true) : load(original.photo, false)));
+  // Os dois botões usam o mesmo campo de arquivo. `capture` abre a câmera do celular; o computador não tem isso, então lá fica só o de escolher.
+  const [camera, gallery] = [box.querySelector('[data-camera]'), box.querySelector('[data-galeria]')];
+  const types = file.accept;
+  camera.hidden = !matchMedia('(any-pointer: coarse)').matches;
+  camera.addEventListener('click', () => { file.accept = 'image/*'; file.setAttribute('capture', camera.dataset.camera); file.click(); });
+  gallery.addEventListener('click', () => { file.accept = types; file.removeAttribute('capture'); file.click(); });
   start.addEventListener('click', () => { edit(true); canvas.focus({ preventScroll: true }); });
   zoom.addEventListener('input', () => { draw(); keep(); });
 
