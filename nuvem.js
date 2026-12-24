@@ -849,7 +849,18 @@ async function savePhrases(f, group) {
   return go(`/equipe/frases/${group}`, 'Frases salvas.');
 }
 
-const sendLink = (user) => fb.sendEmailVerification(user, { url: site });
+// O e-mail com a cara do app sai pelo Gmail do Kids (email/enviar.js). Se ele falhar ou demorar, vai o do Firebase, só com texto.
+async function sendLink(user) {
+  if (config.email) {
+    try {
+      const r = await fetch(config.email, { method: 'POST', body: JSON.stringify({ idToken: await user.getIdToken() }), signal: AbortSignal.timeout(20000) });
+      const { ok, recent } = await r.json();
+      if (ok) return recent ? 'Acabamos de enviar o link. Espere um minuto antes de pedir outro.' : 'Link enviado de novo.';
+    } catch { /* segue com o do Firebase */ }
+  }
+  await fb.sendEmailVerification(user, { url: site });
+  return 'Link enviado de novo.';
+}
 async function checkVerified() {
   await auth.currentUser.reload();
   if (!auth.currentUser.emailVerified) return false;
@@ -902,8 +913,8 @@ async function submit(path, f) {
     else if (path === '/confirmado') {
       if (!await checkVerified()) enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message: 'Ainda não recebemos a confirmação. Toque no link que está no e-mail.' });
     } else if (path === '/reenviar') {
-      let message = 'Link enviado de novo.'; let ok = true;
-      try { await sendLink(auth.currentUser); } catch (e) { message = explain(e); ok = false; }
+      let message; let ok = true;
+      try { message = await sendLink(auth.currentUser); } catch (e) { message = explain(e); ok = false; }
       enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message, ok });
     } else if (path === '/conta/excluir') await deleteAccount();
     else if (a === 'meus-dados') await savePerson(f, 'eu');

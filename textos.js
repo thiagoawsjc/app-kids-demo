@@ -30,7 +30,7 @@ export const PHRASES = [
     confirmar_titulo: ['Título de confirmar o e-mail', 'Confirme seu e-mail'],
     confirmar_texto: ['Texto de confirmar o e-mail', 'Enviamos um link para {email}. Abra o e-mail, toque no link e volte aqui.'],
     confirmar_spam: ['Aviso do Spam', 'Não chegou? Olhe no Spam ou Lixo Eletrônico.'],
-    confirmar_dica: ['Dica do Spam', 'Se estiver lá, toque em "Não é spam". O remetente é noreply@app-kids-df433.firebaseapp.com.'],
+    confirmar_dica: ['Dica do Spam', 'Se estiver lá, toque em "Não é spam". O e-mail vem de App Kids.'],
     confirmar_google: ['Convite para entrar com Google', 'Seu e-mail é Gmail? Entre sem esperar'],
   }],
   ['familia', 'Tela da família', {

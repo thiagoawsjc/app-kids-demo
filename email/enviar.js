@@ -30,7 +30,7 @@ function doPost(e) {
     if (!user || !user.email || user.emailVerified) return answer({ ok: false });
     const cache = CacheService.getScriptCache();
     const [recent, times] = [`um ${user.localId}`, `dia ${user.localId}`];
-    if (cache.get(recent)) return answer({ ok: true });
+    if (cache.get(recent)) return answer({ ok: true, recent: true });
     const count = Number(cache.get(times) || 0);
     if (count >= 5 || MailApp.getRemainingDailyQuota() < 1) return answer({ ok: false });
     const made = confirmLink(user.email);
@@ -47,3 +47,6 @@ function doPost(e) {
 
 // Para rodar à mão no editor: pede as autorizações e manda o modelo para a própria conta, com um link que só abre o app.
 function teste() { send(Session.getEffectiveUser().getEmail(), SITE); }
+
+// Também à mão: confere a permissão no Firebase sem mandar nada. "USER_NOT_FOUND" quer dizer que está tudo certo.
+function testePermissao() { const { error } = confirmLink('ninguem@example.com').data; console.log(error ? `${error.status || error.code} ${error.message}` : 'gerou'); }
