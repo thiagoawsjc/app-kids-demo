@@ -6,7 +6,7 @@ import { TYPES, period } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
 import { callsByEvent } from './relatorio.js';
-import { OUTSIDE, THEMES, options, partEnd, partHours, partNow, partOf, required } from './opcoes.js';
+import { LEVELS, OUTSIDE, THEMES, options, partEnd, partHours, partNow, partOf, required } from './opcoes.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
@@ -481,8 +481,11 @@ export const eventForm = ({ event: e, message, back }) => html`<main>${staffNav(
 <div class="two"><label>Começa às<input type="time" name="from" value="${e?.from}" required></label><label>Termina às<input type="time" name="to" value="${e?.to}" required></label></div>
 <p class="soft">A entrada das crianças abre 1 hora antes e fecha no fim do culto.</p><button>Salvar</button></form></main>`;
 
-export const calendarPage = ({ admin, offset, label, data, events = [], visited = [], month }) => html`<main>${manageTop(admin, 'calendario', null, null, 'Calendário')}
-${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < 0 && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}` })}${eventMonth({ admin, events, visited, month, coming: offset === 0 })}</main>`;
+// Os números das cores ficam junto do calendário, para o administrador ver o efeito na hora.
+const levelsForm = (draft, message) => html`<details class="card" data-chave="cores" ${message && html`open`}><summary><h2>Mudar as cores</h2></summary>${error(message)}
+<form method="post" action="/equipe/cores"><p class="soft">A partir de quantas crianças no dia. Menos que o azul fica verde.</p><div class="ages levels-in">${LEVELS.slice(1).map(([key, name], i) => html`<label>${name}<input type="number" name="${key}" value="${draft?.[key] ?? options().levels[i]}" min="2" max="999" inputmode="numeric" required></label>`)}</div><button>Salvar</button></form></details>`;
+export const calendarPage = ({ admin, notice, message, draft, offset, label, data, events = [], visited = [], month }) => html`<main>${manageTop(admin, 'calendario', notice, null, 'Calendário')}
+${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < 0 && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}`, tools: admin && levelsForm(draft, message) })}${eventMonth({ admin, events, visited, month, coming: offset === 0 })}</main>`;
 
 export const historyPage = ({ admin, type, child: c, rows, called, notice, moves = [], staff }) => html`<main>${staffNav(admin, 'manage')}${heading('Histórico', '/equipe/criancas')}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>

@@ -14,6 +14,7 @@ const DEFAULTS = {
   reasons: ['Está chorando e precisa de você', 'Precisa ir ao banheiro ou trocar a fralda', 'Não está se sentindo bem', 'Precisamos falar com você'],
   relations: ['Mãe', 'Pai', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Responsável legal', 'Outro'],
   parts: [{ name: 'Manhã', from: '00:00' }, { name: 'Tarde', from: '12:00' }, { name: 'Noite', from: '17:00' }],
+  levels: [11, 21, 31], // a partir de quantas crianças o dia fica azul, amarelo e vermelho; abaixo disso, verde
   rg: true,
   required: { whatsapp: true, person_photo: true, child_cpf: false, rg: false, food: false, child_photo: true },
 };
@@ -67,6 +68,18 @@ export function readPart(f, i) {
   return { data: { parts } };
 }
 export const withoutPart = (i) => (chosen.parts.length > 1 ? { data: { parts: chosen.parts.filter((p, n) => n !== i) } } : { problem: 'Deixe pelo menos um período.' });
+// A cor de um dia do calendário pela quantidade de crianças, do mais tranquilo ao mais cheio.
+export const LEVELS = [['green', 'Verde'], ['blue', 'Azul'], ['yellow', 'Amarelo'], ['red', 'Vermelho']];
+export const levelOf = (n) => LEVELS[chosen.levels.filter((from) => n >= from).length][0];
+export const levelRange = (i) => {
+  const [from, next] = [i ? chosen.levels[i - 1] : 1, chosen.levels[i]];
+  return !next ? `${from} ou mais` : next - 1 === from ? String(from) : i ? `${from} a ${next - 1}` : `até ${next - 1}`;
+};
+export function readLevels(f) {
+  const levels = [f.blue, f.yellow, f.red].map(Number);
+  if (!levels.every((n) => Number.isInteger(n) && n >= 2 && n <= 999) || levels[0] >= levels[1] || levels[1] >= levels[2]) return { problem: 'Use números a partir de 2, cada um maior que o anterior: azul, amarelo e vermelho.' };
+  return { data: { levels } };
+}
 // Lê a tela Cadastro: o que é obrigatório e se o RG é pedido.
 export function readRequired(f) {
   const marked = Object.fromEntries(Object.keys(DEFAULTS.required).map((key) => [key, f[key] === '1']));

@@ -10,7 +10,7 @@ import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { typeList, withName, withSkills, withoutType } from './acessos.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
+import { readLevels, readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -135,11 +135,11 @@ const pages = {
     if (edit) return show('Editar culto', v.eventForm({ event }));
     return show(event.name, v.eventPage({ admin: true, event, events, moves: moves(), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, calls: db.call_log.filter((k) => eventOf(k.at, events)?.id === key).length }));
   },
-  calendar(back) {
+  calendar(back, notice, extra) {
     const offset = Math.min(0, Number(back) || 0);
     const p = period('mes', Date.now(), offset);
     const visited = presences(moves().filter((k) => k.at >= p.start && k.at < p.end));
-    show('Calendário', v.calendarPage({ admin: true, offset, label: p.label, data: monthData(p.start, visited), visited, events: eventList(db.settings.events), month: new Date(p.start).toISOString().slice(0, 7) }));
+    show('Calendário', v.calendarPage({ admin: true, notice, ...extra, offset, label: p.label, data: monthData(p.start, visited), visited, events: eventList(db.settings.events), month: new Date(p.start).toISOString().slice(0, 7) }));
     setupCalendar(root);
   },
   history(key, type, notice) {
@@ -331,6 +331,11 @@ async function submit(path, f) {
   } else if (b === 'cadastro') {
     db.settings.options = { ...db.settings.options, ...readRequired(f) };
     save(); setOptions(db.settings.options); return show('Cadastro', v.requiredPage({ notice: 'Cadastro salvo.' }));
+  } else if (b === 'cores') {
+    const { problem, data } = readLevels(f);
+    if (problem) return pages.calendar(0, null, { message: problem, draft: f });
+    db.settings.options = { ...db.settings.options, ...data };
+    save(); setOptions(db.settings.options); return pages.calendar(0, 'Cores salvas.');
   } else if (b === 'ajustes') {
     const { problem, data } = readOptions(f);
     if (problem) return pages.settings(problem);

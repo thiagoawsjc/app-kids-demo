@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { monthData } from '../calendario.js';
+import { levelOf, levelRange, readLevels, setOptions } from '../opcoes.js';
 
 const at = (s) => Date.parse(`${s}-03:00`);
 const e = (id, s) => ({ child_id: id, child: id.toUpperCase(), at: at(s) });
@@ -14,3 +15,12 @@ test('calendário conta por dia e por culto, e tira as médias', () => {
   assert.deepEqual(m.services.map((s) => [s.week, s.part, s.count, s.mean]), [[0, 0, 2, 1.5], [0, 2, 1, 1], [4, 2, 1, 1]]);
 });
 test('mês sem presença', () => assert.deepEqual(monthData(at('2027-02-01T00:00:00'), []).days, []));
+test('cores do dia: verde, azul, amarelo e vermelho, com números que o administrador muda', () => {
+  assert.deepEqual([1, 10, 11, 20, 21, 30, 31, 80].map(levelOf), ['green', 'green', 'blue', 'blue', 'yellow', 'yellow', 'red', 'red']);
+  assert.deepEqual([0, 1, 2, 3].map(levelRange), ['até 10', '11 a 20', '21 a 30', '31 ou mais']);
+  setOptions(readLevels({ blue: '2', yellow: '3', red: '9' }).data);
+  assert.deepEqual([0, 1, 2, 3].map(levelRange), ['1', '2', '3 a 8', '9 ou mais']);
+  assert.equal(levelOf(9), 'red');
+  setOptions();
+  for (const f of [{ blue: '1', yellow: '5', red: '9' }, { blue: '5', yellow: '5', red: '9' }, { blue: '5', yellow: '', red: '9' }]) assert.ok(readLevels(f).problem);
+});

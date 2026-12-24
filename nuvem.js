@@ -6,7 +6,7 @@ import * as v from './views.js';
 import * as n from './views-nuvem.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
+import { readLevels, readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { eventList, eventStart, eventOf, opens, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
@@ -422,13 +422,13 @@ const pages = {
     const called = log.filter((k) => eventOf(ms(k.at), events)?.id === id).length;
     return () => show(event.name, v.eventPage({ admin: me.role === 'admin', notice, event, events, moves: moves.map(times), rooms: rooms.sort(byName), room: (key) => roomOf(kids.get(key), rooms).room, calls: called }));
   },
-  async calendar(back) {
+  async calendar(back, notice) {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const moves = await list('pickups', fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end)));
     const visited = presences(moves.map(times));
     const data = monthData(p.start, visited);
-    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', offset, label: p.label, data, visited, events: eventList(brand.events), month: new Date(p.start).toISOString().slice(0, 7) })); setupCalendar(root); };
+    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', notice, offset, label: p.label, data, visited, events: eventList(brand.events), month: new Date(p.start).toISOString().slice(0, 7) })); setupCalendar(root); };
   },
   async history(id, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
@@ -559,7 +559,7 @@ async function route(path, notice) {
     if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d, notice);
     if (b === 'camera') return pages.camera();
     if (b === 'dia') return pages.day(c);
-    if (b === 'calendario') return pages.calendar(c);
+    if (b === 'calendario') return pages.calendar(c, notice);
     if (b === 'culto' && (me.role === 'admin' || (c !== 'novo' && !d))) return pages.event(c, d, notice);
     if (b === 'relatorio') return pages.report(c, d);
     if (b === 'historico') return pages.history(c, d, notice);
@@ -880,7 +880,13 @@ async function submit(path, f) {
       go(...(d === 'excluir' ? ['/equipe/calendario'] : [`/equipe/culto/${id}`, 'Culto salvo.']));
     } else if (b === 'periodos') await (d === 'excluir' ? saveParts(withoutPart(Number(c)), 'Período removido.') : saveParts(readPart(f, c ? Number(c) : -1), 'Período salvo.'));
     else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }
-    else if (b === 'ajustes') await saveSettings(f);
+    else if (b === 'cores') {
+      const { problem: wrong, data } = readLevels(f);
+      if (wrong) throw new Invalid(wrong);
+      await saveChurch({ options: data });
+      await loadBrand();
+      go('/equipe/calendario', 'Cores salvas.');
+    } else if (b === 'ajustes') await saveSettings(f);
     else if (b === 'aparencia') await saveLook(f);
     else if (b === 'frases') await savePhrases(f, c);
   } catch (e) {
