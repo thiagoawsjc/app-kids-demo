@@ -13,7 +13,8 @@ import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
 import { Invalid, listen, photo, qrImage, render, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
-import { TYPES, byChild, byPeriod, period } from './periodo.js';
+import { TYPES, byPeriod, period } from './periodo.js';
+import { sessions } from './relatorio.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -331,9 +332,10 @@ const pages = {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period(kind, Date.now(), offset);
     const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
-    const [moves, calls] = await Promise.all([list('pickups', ...range), list('call_log', ...range)]);
-    const called = calls.map(times).sort((a, b) => b.at - a.at);
-    return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, kids: byChild(moves.filter((k) => k.kind === 'entrada'), calls), called }));
+    const [moves, calls, rooms] = await Promise.all([list('pickups', ...range), list('call_log', ...range), list('rooms')]);
+    const kids = new Map(await Promise.all([...new Set([...moves, ...calls].map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
+    return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, rooms: rooms.sort(byName),
+      list: sessions({ moves: moves.map(times), calls: calls.map(times), events: eventList(brand.events), rooms, room: (key) => roomOf(kids.get(key), rooms).room, start: p.start, end: p.end }) }));
   },
   // Quem chamou, quem foi chamado, quando e a resposta. A resposta fica só no último chamado de cada criança (coleção calls).
   async calls(back, who, notice) {

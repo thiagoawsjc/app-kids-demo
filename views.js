@@ -271,9 +271,9 @@ ${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIco
 <ul>${options().parts.map((p, i) => html`<li class="row part"><div class="grow"><strong>${p.name}</strong><p class="soft">${partHours(i)}</p></div>${iconLink('pencil', `Editar período ${p.name}`, `/equipe/periodo/${i}`)}${options().parts.length > 1 && removeButton(`Remover período ${p.name}`, `/equipe/periodos/${i}/excluir`)}</li>`)}</ul></main>`;
 
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${manageTop(admin, 'criancas', notice)}
-${admin && html`<h2>Crianças</h2>`}${children.length > 0 && searchBox}
-${children.map((c) => html`<section class="card" data-child="${c.id}" data-name="${c.name}"><div class="row">${kidPic(c)}<div class="grow"><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}${calledBadge(c.stats)}</div>${iconLink('clock', `Histórico de ${c.name}`, `/equipe/historico/${c.id}`)}</div>${foodNote(c.food)}
-<form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room}, pela idade` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form></section>`)}
+${admin && html`<h2>Crianças</h2>`}${children.length > 0 && html`<p class="per-room"><span><strong>${children.length}</strong> ${children.length === 1 ? 'cadastrada' : 'cadastradas'}</span>${[...rooms, null].map((r) => [r, children.filter((c) => (c.room || null) === (r?.name || null)).length]).filter(([r, n]) => r || n).map(([r, n]) => html`<span>${roomIcon(r?.icon)}${r ? r.name : 'Sem sala'} <strong>${n}</strong></span>`)}</p>${searchBox}`}
+${children.map((c) => html`<section class="card kid-card" data-child="${c.id}" data-name="${c.name}"><div class="row">${kidPic(c)}<div class="grow"><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}${calledBadge(c.stats)}</div>${iconLink('clock', `Histórico de ${c.name}`, `/equipe/historico/${c.id}`)}</div>${foodNote(c.food)}
+<form method="post" action="/equipe/criancas/${c.id}/sala"><label><span>Sala</span><select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room}, pela idade` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
 // Uma família por cartão: quem fez o cadastro, os outros responsáveis e, abaixo, os filhos.
@@ -382,13 +382,21 @@ export const managePage = ({ me, staff, notice }) => html`<main>${manageTop(true
 ${m.access && html`<p>${m.access.total ? html`<strong>${m.access.month}</strong> ${m.access.month === 1 ? 'acesso' : 'acessos'} neste mês, <strong>${m.access.total}</strong> no total.<br><span class="soft">Último: ${day(m.access.last)}</span>` : 'Nenhum acesso ainda.'}</p>`}</li>`)}</ul></main>`;
 
 const typeTabs = (type, href) => html`<nav class="tabs">${Object.entries(TYPES).map(([key, label]) => html`<a href="${href(key)}" ${key === type ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>`;
-const callList = (list, { who, admin } = {}) => html`<ul>${list.map((k) => html`<li class="row"><div class="grow"><strong>${day(k.at)}${who && ` ${k.child}`}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></div>${admin && removeCall(k)}</li>`)}</ul>`;
-export const reportPage = ({ admin, type, offset, label, kids, called }) => html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}
-<h2>Presenças e chamados</h2>${typeTabs(type, (key) => `/equipe/relatorio/${key}`)}
+const callList = (list, admin) => html`<ul>${list.map((k) => html`<li class="row"><div class="grow"><strong>${day(k.at)}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></div>${admin && removeCall(k)}</li>`)}</ul>`;
+// Um culto abre as salas, e uma sala abre as crianças. O amarelo marca onde os pais foram chamados.
+const callBadge = (n) => n > 0 && html`<span class="badge admin">${calls(n)}</span>`;
+const fold = (key, head, body) => html`<details class="room-fold" data-chave="${key}"><summary>${head}</summary>${body}</details>`;
+const foldEnd = (s) => html`<span class="end"><span>${count(typeof s.kids === 'number' ? s.kids : s.kids.length)}</span>${callBadge(s.calls)}</span>`;
+const reportKid = (c) => html`<li class="${c.calls.length ? 'was-called' : ''}"><div class="row"><a class="grow" href="/equipe/historico/${c.id}">${c.name}</a>${c.calls.length > 0 && html`<span class="badge admin">Pais chamados</span>`}</div>
+${c.visits.map((p) => html`<p class="soft">Entrou às ${time(p.at)}${p.out ? `, saiu às ${time(p.out)}` : ', sem saída registrada'}</p>`)}${c.calls.map((k) => html`<p>${time(k.at)}: ${k.reason}</p>`)}</li>`;
+export const reportPage = ({ admin, type, offset, label, list, rooms }) => html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}
+<h2>Crianças presentes</h2>${typeTabs(type, (key) => `/equipe/relatorio/${key}`)}
 <div class="row">${iconLink('back', 'Anterior', `/equipe/relatorio/${type}/${offset - 1}`)}<h3 class="grow center">${label}</h3>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/relatorio/${type}/${offset + 1}`) : html`<span class="sym"></span>`}</div>
-<div class="facts three"><div>Crianças<strong>${kids.filter((c) => c.visits).length}</strong></div><div>Presenças<strong>${kids.reduce((n, c) => n + c.visits, 0)}</strong></div><div>Chamados<strong>${called.length}</strong></div></div>
-${kids.length ? html`<ul class="rooms">${kids.map((c) => html`<li><a href="/equipe/historico/${c.id}/${type}">${c.name}</a><span>${visits(c.visits)}${c.calls > 0 && `, ${calls(c.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença neste período.</p>`}
-${called.length > 0 && html`<h2>Pais chamados</h2>${callList(called, { who: true })}`}</main>`;
+${list.length ? html`<div class="room-list report">${list.map((s) => {
+    const head = html`<span class="grow"><strong>${s.name}</strong><br><small class="soft">${s.when}</small></span>`;
+    return s.kids ? fold(s.key, html`${head}${foldEnd(s)}`, html`<div class="room-list">${s.rooms.map((r) => fold(`${s.key} ${r.name || ''}`, html`<span class="named">${roomTitle(rooms, r.name)}</span>${foldEnd(r)}`, html`<ul>${r.kids.map(reportKid)}</ul>`))}</div>`)
+      : html`<div class="room-fold empty">${head}<span class="end soft">Nenhuma criança</span></div>`;
+  })}</div>` : html`<p class="soft">Nenhuma presença neste período.</p>`}</main>`;
 
 // Cultos do mês, do mais novo para o mais antigo, e os próximos já marcados.
 function eventMonth({ admin, events, visited, month, coming }) {
@@ -423,7 +431,7 @@ export const historyPage = ({ admin, type, child: c, rows, called, notice, moves
 ${typeTabs(type, (key) => `/equipe/historico/${c.id}/${key}`)}
 ${rows.length ? html`<ul class="rooms">${rows.map((r) => html`<li><strong>${r.label}</strong><span>${visits(r.visits)}${r.calls > 0 && `, ${calls(r.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença ainda.</p>`}
 ${moves.length > 0 && html`<h2>Entradas e saídas</h2><ul>${moves.slice(0, 30).map((k) => html`<li class="soft">${moveText(k, staff)}</li>`)}</ul>`}
-<h2>Pais chamados</h2>${called.length ? callList(called, { admin }) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
+<h2>Pais chamados</h2>${called.length ? callList(called, admin) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
 
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}
 <p class="soft">Fotos trocadas ficam guardadas aqui.</p>

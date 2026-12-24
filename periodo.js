@@ -19,20 +19,7 @@ export function period(type, at, offset = 0) {
   return { start: start + ZONE, end: end + ZONE, label };
 }
 
-// Presenças e chamados de cada criança. Cada entrada confirmada conta uma presença.
-export function byChild(entries, calls) {
-  const kids = new Map();
-  const add = (x, key) => {
-    const kid = kids.get(x.child_id) || { id: x.child_id, visits: 0, calls: 0 };
-    kid.name = x.child;
-    kid[key] += 1;
-    kids.set(x.child_id, kid);
-  };
-  entries.forEach((x) => add(x, 'visits'));
-  calls.forEach((x) => add(x, 'calls'));
-  return [...kids.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-}
-// As mesmas contas de uma criança, separadas por período, do mais novo para o mais antigo.
+// Presenças e chamados de uma criança, separados por período, do mais novo para o mais antigo.
 export function byPeriod(type, entries, calls) {
   const rows = new Map();
   const add = (x, key) => {

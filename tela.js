@@ -39,6 +39,9 @@ export function tell(message) {
   setTimeout(() => toast.remove(), 5000);
 }
 
+const unfolded = new Set(); // listas do relatório que a pessoa abriu: continuam abertas ao voltar para a tela
+root.addEventListener('toggle', (e) => { const { chave } = e.target.dataset; if (chave) unfolded[e.target.open ? 'add' : 'delete'](chave); }, true);
+
 export function render({ settings, me, title, body, image, banner, ...extra }) {
   const page = new DOMParser().parseFromString(layout({ settings, user: me ? { self: me } : null, title, body, ...extra }), 'text/html');
   setImages(page, image);
@@ -52,6 +55,7 @@ export function render({ settings, me, title, body, image, banner, ...extra }) {
   const [from, menu] = [scrollY, tabs()];
   if (here !== null) seen.set(here, from);
   root.replaceChildren(...page.body.children);
+  root.querySelectorAll('[data-chave]').forEach((x) => { x.open = unfolded.has(x.dataset.chave); });
   root.querySelectorAll('.crop').forEach(setupCrop);
   place(key, from, menu?.bottom > 0);
   tell(root.querySelector('main .msg.err, main p.msg[role=status]:not([id]):not([hidden])'));

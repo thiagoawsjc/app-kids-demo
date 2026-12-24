@@ -6,7 +6,8 @@ import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
-import { TYPES, byChild, byPeriod, period } from './periodo.js';
+import { TYPES, byPeriod, period } from './periodo.js';
+import { sessions } from './relatorio.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
@@ -98,8 +99,7 @@ const pages = {
     const offset = Math.min(0, Number(back) || 0);
     const p = period(kind, Date.now(), offset);
     const within = (list) => list.filter((k) => k.at >= p.start && k.at < p.end).map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
-    const called = within(db.call_log).reverse();
-    show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, kids: byChild(within(db.pickups).filter((k) => k.kind === 'entrada'), called), called }));
+    show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessions({ moves: within(db.pickups), calls: within(db.call_log), events: eventList(db.settings.events), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, start: p.start, end: p.end }) }));
   },
   event(key, edit) {
     if (key === 'novo') return show('Novo culto', v.eventForm({}));
