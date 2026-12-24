@@ -7,6 +7,7 @@ import * as n from './views-nuvem.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
+import { eventList, eventStart, eventOf, opens, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
@@ -199,7 +200,7 @@ function drawDay(day) {
 }
 function dayData({ pickups, inside, rooms, calls, stats, open, loaded, kids: known, staff }) {
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  return { admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
 function watchDay(day) {
@@ -332,12 +333,25 @@ const pages = {
     const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id), inside: inside.has(k.child_id) }));
     return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
   },
+  async event(id, edit, notice) {
+    if (id === 'novo') return () => show('Novo culto', v.eventForm({}));
+    const events = eventList(brand.events);
+    const event = events.find((e) => e.id === id);
+    if (!event) return () => problem('Culto não encontrado', 'Ele pode ter sido removido.');
+    if (edit) return () => show('Editar culto', v.eventForm({ event }));
+    const range = (hours) => [fb.where('at', '>=', fb.Timestamp.fromMillis(opens(event))), fb.where('at', '<', fb.Timestamp.fromMillis(eventStart(event) + hours * 3600e3))];
+    const [moves, log, rooms] = await Promise.all([list('pickups', ...range(14)), list('call_log', ...range(14)), list('rooms')]);
+    const kids = new Map(await Promise.all([...new Set(moves.map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
+    const called = log.filter((k) => eventOf(ms(k.at), events)?.id === id).length;
+    return () => show(event.name, v.eventPage({ admin: me.role === 'admin', notice, event, events, moves: moves.map(times), rooms: rooms.sort(byName), room: (key) => roomOf(kids.get(key), rooms).room, calls: called }));
+  },
   async calendar(back) {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const moves = await list('pickups', fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end)));
-    const data = monthData(p.start, moves.filter((k) => k.kind === 'entrada').map(times));
-    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', offset, label: p.label, data })); setupCalendar(root); };
+    const visited = presences(moves.map(times));
+    const data = monthData(p.start, visited);
+    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', offset, label: p.label, data, visited, events: eventList(brand.events), month: new Date(p.start).toISOString().slice(0, 7) })); setupCalendar(root); };
   },
   async history(id, type) {
     const kind = TYPES[type] ? type : 'mes';
@@ -452,6 +466,7 @@ async function route(path, notice) {
     if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d);
     if (b === 'camera') return pages.camera();
     if (b === 'calendario') return pages.calendar(c);
+    if (b === 'culto' && (me.role === 'admin' || (c !== 'novo' && !d))) return pages.event(c, d, notice);
     if (b === 'relatorio') return pages.report(c, d);
     if (b === 'historico') return pages.history(c, d);
     if (b === 'chamar') return pages.call(c);
@@ -730,6 +745,16 @@ async function submit(path, f) {
     } else if (b === 'fotos') {
       await fb.deleteDoc(ref('photos', c));
       go('/equipe/fotos', 'Foto antiga apagada.');
+    } else if (b === 'cultos') {
+      const id = c || newId();
+      if (d === 'excluir') await saveChurch({ events: { [id]: null } });
+      else {
+        const { problem: wrong, data } = readEvent(f, eventList(brand.events), id);
+        if (wrong) throw new Invalid(wrong);
+        await saveChurch({ events: { [id]: data } });
+      }
+      await loadBrand();
+      go(...(d === 'excluir' ? ['/equipe/calendario'] : [`/equipe/culto/${id}`, 'Culto salvo.']));
     } else if (b === 'periodos') await (d === 'excluir' ? saveParts(withoutPart(Number(c)), 'Período removido.') : saveParts(readPart(f, c ? Number(c) : -1), 'Período salvo.'));
     else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }
     else if (b === 'ajustes') await saveSettings(f);

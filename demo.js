@@ -1,6 +1,7 @@
 // Versão de demonstração: as mesmas telas do app, com os dados guardados só neste navegador.
 import { html } from './html.js';
 import * as v from './views.js';
+import { eventList, eventOf, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
@@ -63,6 +64,7 @@ const callOf = (c) => db.calls.find((k) => k.id === c.id && k.at >= c.inside_at)
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
 const search = () => root.querySelector('#busca')?.addEventListener('input', setupSearch(root, async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')]))));
+const moves = () => db.pickups.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
 const pages = {
   home() {
     if (!db.user) return showLogin();
@@ -72,7 +74,7 @@ const pages = {
     if (call) showCall(call, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Resumo', v.dayPage({ admin: true, notice, rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+    show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
     search();
   },
@@ -95,11 +97,18 @@ const pages = {
     const called = within(db.call_log).reverse();
     show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, kids: byChild(within(db.pickups).filter((k) => k.kind === 'entrada'), called), called }));
   },
+  event(key, edit) {
+    if (key === 'novo') return show('Novo culto', v.eventForm({}));
+    const events = eventList(db.settings.events);
+    const event = events.find((e) => e.id === key);
+    if (edit) return show('Editar culto', v.eventForm({ event }));
+    return show(event.name, v.eventPage({ admin: true, event, events, moves: moves(), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, calls: db.call_log.filter((k) => eventOf(k.at, events)?.id === key).length }));
+  },
   calendar(back) {
     const offset = Math.min(0, Number(back) || 0);
     const p = period('mes', Date.now(), offset);
-    const entries = db.pickups.filter((k) => k.kind === 'entrada' && k.at >= p.start && k.at < p.end).map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
-    show('Calendário', v.calendarPage({ admin: true, offset, label: p.label, data: monthData(p.start, entries) }));
+    const visited = presences(moves().filter((k) => k.at >= p.start && k.at < p.end));
+    show('Calendário', v.calendarPage({ admin: true, offset, label: p.label, data: monthData(p.start, visited), visited, events: eventList(db.settings.events), month: new Date(p.start).toISOString().slice(0, 7) }));
     setupCalendar(root);
   },
   history(key, type) {
@@ -147,7 +156,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -260,6 +269,12 @@ async function submit(path, f) {
     if (problem) return pages.phrases({ open: c, draft: f, message: problem });
     db.settings.texts = { ...db.settings.texts, ...data };
     save(); setTexts(db.settings.texts); return pages.phrases({ open: c, notice: 'Frases salvas.' });
+  } else if (b === 'cultos') {
+    const key = c || id();
+    const { problem, data } = d === 'excluir' ? { data: null } : readEvent(f, eventList(db.settings.events), key);
+    if (problem) return show('Culto', v.eventForm({ event: { ...f, id: c }, message: problem }));
+    db.settings.events = { ...db.settings.events, [key]: data };
+    save(); return data ? pages.event(key) : pages.calendar();
   } else if (b === 'periodos') {
     const index = c ? Number(c) : -1;
     const { problem, data } = d === 'excluir' ? withoutPart(index) : readPart(f, index);

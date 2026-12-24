@@ -5,6 +5,7 @@ import { options, partHours, partOf } from './opcoes.js';
 const ZONE = 3 * 3600e3;
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const kids = (n) => (n === 1 ? '1 criança' : `${n} crianças`);
+export const inOut = (entered, out) => `${entered} ${entered === 1 ? 'entrou' : 'entraram'}, ${out} ${out === 1 ? 'saiu' : 'saíram'}`;
 const mean = (list) => list.reduce((n, s) => n + s.kids.length, 0) / list.length;
 const round = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
@@ -19,13 +20,13 @@ export function monthData(start, entries) {
     const day = days.get(n) || { n, week: d.getUTCDay(), total: new Set(), services: new Map() };
     const part = partOf(d.getUTCHours() * 60 + d.getUTCMinutes());
     const service = day.services.get(part) || { part, week: day.week, names: new Map() };
-    service.names.set(x.child_id, x.child);
+    service.names.set(x.child_id, { name: x.child, out: x.out });
     day.services.set(part, service);
     day.total.add(x.child_id);
     days.set(n, day);
   }
   const list = [...days.values()].map((d) => ({ n: d.n, week: d.week, total: d.total.size,
-    services: [...d.services.values()].sort((a, b) => a.part - b.part).map((s) => ({ part: s.part, week: s.week, kids: [...s.names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) })) }));
+    services: [...d.services.values()].sort((a, b) => a.part - b.part).map((s) => ({ part: s.part, week: s.week, kids: [...s.names].map(([id, x]) => ({ id, ...x })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) })) }));
   const services = list.flatMap((d) => d.services);
   const group = (key) => [...new Set(services.map(key))].sort((a, b) => a - b).map((k) => { const found = services.filter((s) => key(s) === k); return { ...found[0], count: found.length, mean: mean(found) }; });
   return { month: first.getUTCMonth() + 1, blank: first.getUTCDay(), length: new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(),
@@ -47,7 +48,7 @@ export function calendarSection({ data, label, previous, next, link }) {
   })}</div>
 ${open ? html`<p class="soft">Toque no dia para ver cada culto.</p>` : html`<p class="soft">Nenhuma presença neste mês.</p>`}
 ${data.days.map((d) => { const repeated = d.services.reduce((n, s) => n + s.kids.length, 0) - d.total; return html`<section class="card" data-detalhe="${d.n}" ${d.n === open ? '' : html`hidden`}><h2>${WEEK[d.week]}, ${d.n}/${String(data.month).padStart(2, '0')}: ${kids(d.total)}</h2>
-${d.services.map((s) => html`<details><summary><h3>${service(s)}: ${kids(s.kids.length)}</h3><span class="soft">Ver nomes</span></summary><ul>${s.kids.map((k) => html`<li>${link ? html`<a href="${link(k.id)}">${k.name}</a>` : k.name}</li>`)}</ul></details>`)}
+${d.services.map((s) => html`<details><summary><h3>${service(s)}: ${kids(s.kids.length)}</h3><span class="soft">${s.kids.some((k) => k.out !== undefined) && `${inOut(s.kids.length, s.kids.filter((k) => k.out).length)}. `}Ver nomes</span></summary><ul>${s.kids.map((k) => html`<li>${link ? html`<a href="${link(k.id)}">${k.name}</a>` : k.name}</li>`)}</ul></details>`)}
 ${repeated > 0 && html`<p class="soft">${repeated === 1 ? '1 criança veio' : `${repeated} crianças vieram`} em mais de um culto.</p>`}</section>`; })}
 ${open && html`<h2>Média por período</h2>${averages(data.parts, (r) => partName(r.part))}<h2>Média de cada culto</h2>${averages(data.services, service)}
 <p class="soft">${options().parts.map((p, i) => `${p.name}: ${partHours(i)}.`).join(' ')} As médias são deste mês e só contam os dias em que houve crianças.</p>`}`;
