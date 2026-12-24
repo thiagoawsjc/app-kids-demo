@@ -106,19 +106,17 @@ export const PHRASES = [
   }],
   ['nomes', 'Menu e nomes', {
     menu_qr: ['Menu', 'Ler QR Code'],
-    menu_resumo: ['Menu', 'Resumo'],
+    menu_resumo: ['Menu', 'Gestão Kids'],
     menu_gerenciar: ['Menu do administrador', 'Gerenciar'],
-    menu_criancas: ['Menu do professor', 'Crianças'],
     menu_eu: ['Menu', 'Meu cadastro'],
     papel_admin: ['Quem administra', 'Administrador'],
     papel_staff: ['Quem cuida das crianças', 'Professor', { ideas: ['Voluntário', 'Tio ou tia', 'Líder'] }],
     papel_familia: ['Pais e responsáveis', 'Família'],
-    resumo_titulo: ['Título do resumo', 'Resumo de hoje'],
+    resumo_titulo: ['Título da gestão', 'Gestão do dia'],
     resumo_entraram: ['Contador do resumo', 'Entraram'],
     resumo_sairam: ['Contador do resumo', 'Já saíram'],
     resumo_faltam: ['Contador do resumo', 'Faltam sair'],
     resumo_salas: ['Lista por sala', 'No Kids agora, por sala'],
-    resumo_movimento: ['Movimento do dia', 'Movimento de hoje'],
   }],
 ];
 const ALL = Object.assign({}, ...PHRASES.map(([, , items]) => items));

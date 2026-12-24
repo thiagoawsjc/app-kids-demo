@@ -1,6 +1,7 @@
 // Cultos cadastrados pela igreja (nome, dia e horário) e as contas de cada um. Ficam em config/church, no campo `events`.
 import { cleanText } from './validate.js';
 
+export const NO_EVENT = 'Sem culto cadastrado'; // onde fica o que aconteceu fora de qualquer culto
 const HOUR = 3600e3;
 const EARLY = HOUR; // as crianças costumam entrar antes de o culto começar
 const at = (day, clock) => Date.parse(`${day}T${clock}:00-03:00`);

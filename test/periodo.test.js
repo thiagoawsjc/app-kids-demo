@@ -31,7 +31,7 @@ test('relatório por culto e por sala, sem perder presença nem chamado', () => 
     moves: [move('a', '2026-11-20T09:30:00'), move('b', '2026-11-20T10:10:00'), move('a', '2026-11-20T12:20:00', 'saida'), move('c', '2026-11-20T20:00:00')],
     calls: [call('a', '2026-11-20T12:10:00'), call('a', '2026-11-20T11:00:00'), call('b', '2026-11-10T09:00:00')] });
   Date.now = real;
-  assert.deepEqual(list.map((s) => [s.name, s.when, s.kids, s.calls]), [['Vazio', 'Domingo, 22/11, 10:00 às 12:00', 0, 0], ['Noite', 'Sexta, 20/11, a partir das 17h', 1, 0], ['Natal', 'Sexta, 20/11, 10:00 às 12:00', 2, 2], ['Manhã', 'Terça, 10/11, das 0h às 11h59', 1, 1]]);
+  assert.deepEqual(list.map((s) => [s.name, s.when, s.kids, s.calls]), [['Vazio', 'Domingo, 22/11, 10:00 às 12:00', 0, 0], ['Sem culto cadastrado', 'Sexta, 20/11', 1, 0], ['Natal', 'Sexta, 20/11, 10:00 às 12:00', 2, 2], ['Sem culto cadastrado', 'Terça, 10/11', 1, 1]]);
   assert.deepEqual(list[2].rooms.map((r) => [r.name, r.calls, r.kids.map((c) => c.name)]), [['Sala 1', 0, ['Beto']], ['Sala 2', 2, ['Ana']]]);
   assert.equal(list[1].rooms[0].name, null);
   assert.equal(list[2].rooms[1].kids[0].visits[0].out, at('2026-11-20T12:20:00'));

@@ -1,7 +1,7 @@
 // Partes comuns à demonstração e ao app com login.
 import { encode, setupCrop } from './recortar.js';
 import { THEMES, options } from './opcoes.js';
-import { layout } from './views.js';
+import { isLive, layout } from './views.js';
 
 export const root = document.getElementById('app');
 export class Invalid extends Error {}
@@ -27,6 +27,16 @@ function place(key, from, hadTabs) {
   here = key;
   scrollTo(0, y);
 }
+// O culto pode começar ou acabar com a tela parada: o botão da gestão muda de cor sozinho.
+setInterval(() => root.querySelector('.menu .now')?.classList.toggle('live', isLive()), 20000);
+
+// Na conferência do QR Code, a foto antiga tocada troca de lugar com a foto grande.
+root.addEventListener('click', (e) => {
+  const small = e.target.closest('[data-troca]')?.querySelector('img');
+  const big = small && root.querySelectorAll('.face')[small.parentNode.dataset.troca].querySelector('img');
+  if (big) [small.src, big.src, small.alt, big.alt] = [big.src, small.src, big.alt, small.alt];
+});
+
 // Recado que ficou fora da vista aparece também embaixo da tela, por alguns segundos.
 export function tell(message) {
   document.querySelector('.toast')?.remove();

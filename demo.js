@@ -10,7 +10,7 @@ import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { typeList, withName, withSkills, withoutType } from './acessos.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readLevels, readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
+import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -28,6 +28,7 @@ const find = (list, key) => list.find((x) => x.id === key);
 const self = () => db.people.find((p) => p.is_self);
 const roomOf = (c) => { const r = c && roomFor(c.room_id, c.birth, db.rooms); return { room: r?.name, room_icon: r?.icon }; };
 const withPhoto = (x) => ({ ...x, inside: v.isInside(x.inside_at), has_photo: Boolean(x.photo) });
+v.setServices(() => eventList(db.settings.events));
 const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db.settings.banner) });
 
 const image = (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'historico' ? db.photos : kind === 'crianca' ? db.children : db.people, key).photo);
@@ -90,7 +91,7 @@ const pages = {
     if (call) showCall({ ...call, photo: find(db.children, call.id)?.photo }, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+    show('Gestão Kids', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, parent: () => `${self().name} (${self().relation.toLowerCase()})`, detail: { kid: (key) => withPhoto(find(db.children, key)), log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
     search();
     setupDay();
@@ -130,17 +131,17 @@ const pages = {
     show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessionsIn(p.start, p.end) }));
   },
   event(key, edit) {
-    if (key === 'novo') return show('Novo culto', v.eventForm(v.backTo(edit) ? { event: v.eventNow(), back: edit } : {}));
+    if (key === 'novo') return show('Novo culto', v.eventForm(v.newEvent(edit)));
     const events = eventList(db.settings.events);
     const event = events.find((e) => e.id === key);
     if (edit) return show('Editar culto', v.eventForm({ event }));
     return show(event.name, v.eventPage({ admin: true, event, events, moves: moves(), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, calls: db.call_log.filter((k) => eventOf(k.at, events)?.id === key).length }));
   },
   calendar(back, notice, extra) {
-    const offset = Math.min(0, Number(back) || 0);
+    const offset = Math.min(v.AHEAD, Number(back) || 0);
     const p = period('mes', Date.now(), offset);
     const visited = presences(moves().filter((k) => k.at >= p.start && k.at < p.end));
-    show('Calendário', v.calendarPage({ admin: true, notice, ...extra, offset, label: p.label, data: monthData(p.start, visited), visited, events: eventList(db.settings.events), month: new Date(p.start).toISOString().slice(0, 7) }));
+    show('Calendário', v.calendarPage({ admin: true, notice, ...extra, offset, label: p.label, data: monthData(p.start, visited, eventList(db.settings.events)) }));
     setupCalendar(root);
   },
   history(key, type, notice) {
@@ -188,7 +189,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'dia' ? pages.day(c) : b === 'chamar' ? pages.call(c) : b === 'entrada' || b === 'saida' ? pages.manual(b === 'saida' ? 'retirada' : b, c) : b === 'tipo' ? show('Tipo de professor', v.typePage({ type: typeList(db.settings.types).find((x) => x.id === c) })) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'dia' ? pages.day(c) : b === 'chamar' ? pages.call(c) : b === 'entrada' || b === 'saida' ? pages.manual(b === 'saida' ? 'retirada' : b, c) : b === 'tipo' ? show('Tipo de professor', v.typePage({ type: typeList(db.settings.types).find((x) => x.id === c) })) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -204,8 +205,9 @@ async function savePerson(f, key) {
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
     else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if (!validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if ((p.cpf || required('person_cpf')) && !validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
     if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
+    if (!p.relation) p.relation = 'Responsável';
     keepPhoto('pessoa', old, p);
     if (old) Object.assign(old, p, old.whatsapp !== p.whatsapp && { whatsapp_verified_at: null });
     else db.people.push({ id: id(), is_self: me, ...p });
@@ -323,12 +325,6 @@ async function submit(path, f) {
     db.settings.events = { ...db.settings.events, [key]: data };
     save(); if (v.backTo(f.back)) { const [page, x] = f.back.split('~'); return page === 'ler' ? pages.scan(x) : page === 'chamar' ? pages.call(x) : pages.manual('entrada', x); }
     return data ? pages.event(key) : pages.calendar();
-  } else if (b === 'periodos') {
-    const index = c ? Number(c) : -1;
-    const { problem, data } = d === 'excluir' ? withoutPart(index) : readPart(f, index);
-    if (problem) return show('Período', v.partPage({ index, draft: f, message: problem }));
-    db.settings.options = { ...db.settings.options, ...data };
-    save(); setOptions(db.settings.options); return pages.rooms();
   } else if (b === 'cadastro') {
     db.settings.options = { ...db.settings.options, ...readRequired(f) };
     save(); setOptions(db.settings.options); return show('Cadastro', v.requiredPage({ notice: 'Cadastro salvo.' }));

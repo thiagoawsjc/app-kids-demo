@@ -59,7 +59,7 @@ test('culto de hoje: as salas ficam no cartão, e quem ficou depois do fim ou é
   const kid = (id, inside_at) => ({ id, name: id, room: 'Kids 1', inside: true, inside_at, birth: '2020-01-01' });
   const move = (kind, id, at) => ({ id: kind + id, kind, child_id: id, child: id, person_name: 'Ana', relation: 'Mãe', by: 'x', at });
   const data = { admin: true, events: list, rooms: [{ id: 'k', name: 'Kids 1', icon: 'leao' }], inside: [kid('Lia', start), kid('Davi', start - 5 * 3600e3)],
-    pickups: [move('entrada', 'Lia', start), move('entrada', 'Noa', start + 1), move('retirada', 'Noa', start + 9)], detail: { room: () => 'Kids 1', staff: () => 'x', log: [{ child_id: 'Noa', child: 'Noa', reason: 'Chorou', at: start + 5 }] } };
+    pickups: [move('entrada', 'Lia', start), move('entrada', 'Noa', start + 1), move('retirada', 'Noa', start + 9)], detail: { kid: (id) => ({ id, birth: '2020-01-01' }), room: () => 'Kids 1', staff: () => 'x', log: [{ child_id: 'Noa', child: 'Noa', reason: 'Chorou', at: start + 5 }] } };
   const [card] = todayCards(data);
   assert.match(String(card.count), /1 ainda na sala/);
   const body = String(card.body);

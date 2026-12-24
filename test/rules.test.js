@@ -268,16 +268,17 @@ test('acessos: cada um registra os próprios, e só o administrador vê', async 
   await no(fb.getDocs(staff.c('staff/equipe@x.com/accesses')));
   assert.equal((await fb.getCount(admin.c('staff/equipe@x.com/accesses'))).data().count, 1);
 });
-test('WhatsApp, fotos e CPF da criança podem ficar em branco; o CPF do responsável não', async () => {
+test('WhatsApp, fotos e CPF podem ficar em branco, mas não com valor inválido', async () => {
   const save = (kind, id, data, secret) => { const b = fb.writeBatch(ana.db); b.set(ana.d(kind, id), data); b.set(ana.d(kind, id, 'private', 'dados'), secret); return b.commit(); };
   await save('people', 'primo', person(ana.uid, { is_self: false, whatsapp: '', photo: null }), { cpf: '11144477735' });
   await save('children', 'nina', child(ana.uid, { photo: null }), { cpf: '', rg: '' });
-  await no(save('people', 'prima', person(ana.uid, { is_self: false }), { cpf: '' }));
-  await no(save('people', 'prima', person(ana.uid, { is_self: false, cpf_mask: '' }), { cpf: '11144477735' }));
+  await save('people', 'prima', person(ana.uid, { is_self: false, cpf_mask: '' }), { cpf: '' });
+  await no(save('people', 'prima', person(ana.uid, { is_self: false, cpf_mask: '111' }), { cpf: '' }));
+  await no(save('people', 'prima', person(ana.uid, { is_self: false }), { cpf: '111' }));
   await no(save('people', 'prima', person(ana.uid, { is_self: false, whatsapp: '119' }), { cpf: '11144477735' }));
   await no(save('children', 'otto', child(ana.uid, { photo: 'x' }), { cpf: '', rg: '' }));
   await no(save('children', 'otto', child(ana.uid), { cpf: '123', rg: '' }));
-  await fb.deleteDoc(ana.d('people', 'primo')); await fb.deleteDoc(ana.d('children', 'nina'));
+  await fb.deleteDoc(ana.d('people', 'primo')); await fb.deleteDoc(ana.d('people', 'prima')); await fb.deleteDoc(ana.d('children', 'nina'));
 });
 
 test('só o administrador dá saída sem QR Code, e a saída fica registrada', async () => {

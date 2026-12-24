@@ -6,7 +6,7 @@ import * as v from './views.js';
 import * as n from './views-nuvem.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readLevels, readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
+import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
 import { eventList, eventStart, eventOf, opens, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
@@ -68,6 +68,7 @@ async function loadBrand() {
   setOptions(brand.options);
   saveNotice(t('push_titulo'), t('push_texto'));
 }
+v.setServices(() => eventList(brand.events));
 const settings = () => ({ ...brand, has_logo: true, has_banner: Boolean(brand.banner) });
 const image = (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]);
 function show(title, body, extra = {}) {
@@ -176,7 +177,6 @@ function repeat(seconds, job) {
   };
   setTimeout(again, seconds * 1000);
 }
-// Sala e professor de cada leitura: só são buscados quando alguém abre o movimento do dia.
 const parents = new Map(); // uid da família: nomes para a busca
 const searchBy = (family) => async (ids) => {
   if (!me.can('people')) return new Map();
@@ -199,6 +199,7 @@ async function statsOf(id) {
 const allStats = async (ids) => new Map(await Promise.all(ids.map(async (id) => [id, await statsOf(id)])));
 const times = (k) => ({ ...k, at: ms(k.at) });
 const nameOf = async (uid) => (await get('people', uid).catch(() => null))?.name; // nem todo tipo de professor lê os cadastros
+// Sala, professor de cada leitura, chamados e responsáveis: só são buscados quando alguém abre o culto do dia.
 async function loadMoves(day) {
   const moves = [...day.pickups.values()];
   const missing = (key, map) => [...new Set(moves.map((k) => k[key]))].filter((id) => !map.has(id));
@@ -207,8 +208,11 @@ async function loadMoves(day) {
     ...missing('child_id', day.kids).map(async (id) => day.kids.set(id, day.inside.get(id) || await get('children', id))),
     ...missing('by', day.staff).map(async (id) => day.staff.set(id, await nameOf(id))),
   ]);
+  await loadParents(day);
   day.loaded = true;
 }
+const familyOf = (day) => (id) => (day.inside.get(id) || [...day.pickups.values()].find((k) => k.child_id === id))?.uid;
+const loadParents = (day) => searchBy(familyOf(day))([...new Set([...day.inside.keys(), ...[...day.pickups.values()].map((k) => k.child_id)])]);
 function drawDay(day) {
   const box = root.querySelector('#agora');
   if (!box) return;
@@ -230,9 +234,10 @@ function drawDay(day) {
   day.search();
 }
 const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quando a tela se atualiza
-function dayData({ log, pickups, inside, rooms, calls, stats, open, loaded, kids: known, staff }) {
+function dayData(day) {
+  const { log, pickups, inside, rooms, calls, stats, loaded, kids: known, staff } = day;
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { log, room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, parent: (id) => (parents.get(familyOf(day)(id)) || '').split(', ')[0], detail: loaded && { log, kid: (id) => known.get(id) && remember([known.get(id)])[0], room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
 // Os cultos entre dois horários, com as salas, as crianças e os chamados.
@@ -364,21 +369,20 @@ const pages = {
   },
   async staff(notice) {
     const [pickups, inside, rooms, calls] = await Promise.all([me.can('report') ? list('pickups', fb.where('at', '>=', startOfDay())) : [], list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls(), freshEvents()]);
-    const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, stats: await allStats(inside.map((c) => c.id)), open: false, kids: new Map(), staff: new Map() };
+    const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, stats: await allStats(inside.map((c) => c.id)), kids: new Map(), staff: new Map() };
+    await loadParents(day);
     return () => {
-      show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
+      show('Gestão Kids', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
       const loadDay = (box) => loadMoves(day).then(() => drawDay(day)).catch((error) => { box.querySelector('[role=status]')?.replaceChildren(explain(error)); });
       root.querySelector('main').addEventListener('toggle', (e) => {
         const { sala, culto } = e.target.dataset;
         if (culto && e.target.open) { if (!e.target.matches('.is-today')) openEvent(e.target); else if (!day.loaded) loadDay(e.target); return; }
-        if (sala !== undefined) { if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala); return; }
-        if (e.target.id !== 'movimento' || day.open === e.target.open) return;
-        day.open = e.target.open;
-        if (day.open) loadDay(e.target);
+        if (sala === undefined) return;
+        if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala);
+        if (e.target.open && !day.loaded && me.can('report')) loadDay(e.target);
       }, true);
       if (me.can('report')) setupDay();
-      const family = (id) => (day.inside.get(id) || [...day.pickups.values()].find((k) => k.child_id === id))?.uid;
-      day.search = setupSearch(root, searchBy(family));
+      day.search = setupSearch(root, searchBy(familyOf(day)));
       root.querySelector('#busca').addEventListener('input', day.search);
       (me.can('report') ? watchDay : watchRooms)(day);
     };
@@ -438,7 +442,7 @@ const pages = {
     return () => show('Chamados', v.callsPage({ offset, label: p.label, called, moves: moves.map(times), events, who, notice }));
   },
   async event(id, edit, notice) {
-    if (id === 'novo') return () => show('Novo culto', v.eventForm(v.backTo(edit) ? { event: v.eventNow(), back: edit } : {}));
+    if (id === 'novo') return () => show('Novo culto', v.eventForm(v.newEvent(edit)));
     const events = eventList(brand.events);
     const event = events.find((e) => e.id === id);
     if (!event) return () => problem('Culto não encontrado', 'Ele pode ter sido removido.');
@@ -450,12 +454,11 @@ const pages = {
     return () => show(event.name, v.eventPage({ admin: me.role === 'admin', notice, event, events, moves: moves.map(times), rooms: rooms.sort(byName), room: (key) => roomOf(kids.get(key), rooms).room, calls: called }));
   },
   async calendar(back, notice) {
-    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
+    const offset = Math.min(v.AHEAD, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
     const moves = await list('pickups', fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end)));
-    const visited = presences(moves.map(times));
-    const data = monthData(p.start, visited);
-    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', notice, offset, label: p.label, data, visited, events: eventList(brand.events), month: new Date(p.start).toISOString().slice(0, 7) })); setupCalendar(root); };
+    const data = monthData(p.start, presences(moves.map(times)), eventList(brand.events));
+    return () => { show('Calendário', v.calendarPage({ admin: me.role === 'admin', notice, offset, label: p.label, data })); setupCalendar(root); };
   },
   async history(id, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
@@ -576,7 +579,6 @@ async function route(path, notice) {
     if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
     if (b === 'pais' && me.role === 'admin') return pages.parents();
     if (b === 'cadastro' && me.role === 'admin') return () => show('Cadastro', v.requiredPage({ notice }));
-    if (b === 'periodo' && me.role === 'admin') return () => show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) }));
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'aparencia' && me.role === 'admin') return pages.look(notice);
     if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
@@ -644,9 +646,10 @@ async function savePerson(f, key) {
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
     else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if (!validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if ((cpf || required('person_cpf')) && !validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
     if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
-    p.cpf_mask = maskCpf(cpf);
+    p.cpf_mask = cpf && maskCpf(cpf);
+    if (!p.relation) p.relation = 'Responsável';
     const id = self ? uid : old ? key : newId();
     const batch = fb.writeBatch(db);
     keepPhoto(batch, 'pessoa', id, old, p);
@@ -747,12 +750,6 @@ async function saveSettings(f) {
   await saveChurch({ church_name: cleanText(f.church_name, 60) || brand.church_name, options: data });
   await loadBrand();
   go('/equipe/ajustes', 'Ajustes salvos.');
-}
-async function saveParts({ problem: wrong, data }, notice) {
-  if (wrong) throw new Invalid(wrong);
-  await saveChurch({ options: data });
-  await loadBrand();
-  go('/equipe/salas', notice);
 }
 async function saveLook(f) {
   const [logo, banner] = [await photo(f.logo, { width: 300, crop: false, max: 300000 }), await photo(f.banner, { width: 1200, height: 700, crop: false, max: 700000 })];
@@ -902,8 +899,7 @@ async function submit(path, f) {
       await loadBrand();
       if (v.backTo(f.back)) return go(v.backTo(f.back));
       go(...(d === 'excluir' ? ['/equipe/calendario'] : [`/equipe/culto/${id}`, 'Culto salvo.']));
-    } else if (b === 'periodos') await (d === 'excluir' ? saveParts(withoutPart(Number(c)), 'Período removido.') : saveParts(readPart(f, c ? Number(c) : -1), 'Período salvo.'));
-    else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }
+    } else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }
     else if (b === 'cores') {
       const { problem: wrong, data } = readLevels(f);
       if (wrong) throw new Invalid(wrong);
