@@ -671,13 +671,7 @@ async function submit(path, f) {
       const { problem: wrong, data } = readRoom(f, name);
       if (wrong) throw new Invalid(wrong);
       if ((await list('rooms')).some((r) => r.id !== c && r.name.toLowerCase() === name.toLowerCase())) throw new Invalid(`A sala ${name} já existe.`);
-      const room = ref('rooms', c || newId());
-      try { await fb.setDoc(room, data); } catch (e) {
-        if (e.code !== 'permission-denied') throw e;
-        await fb.setDoc(room, { name }); // PROVISÓRIO: até a regra nova das salas ser publicada no console do Firebase
-        go('/equipe/criancas', 'Sala salva só com o nome. A idade e o ícone ainda precisam ser liberados no banco de dados.');
-        return;
-      }
+      await fb.setDoc(ref('rooms', c || newId()), data);
       go('/equipe/criancas', c ? 'Sala salva.' : `Sala ${name} adicionada.`);
     } else if (b === 'chamar') {
       const child = await get('children', c);
