@@ -390,3 +390,23 @@ test('contas: cada um registra só a própria, e só o administrador vê e adici
   await no(fb.getDoc(ana.d('staff', 'equipe@x.com'))); // ter conta não dá acesso de equipe
   await no(fb.getDocs(ana.c('children')));
 });
+
+test('política de privacidade: cada um registra só o próprio aceite, com a hora do servidor, e ninguém muda', async () => {
+  const id = (u, version = '2026-12-24') => `${u.uid}_${version}`;
+  const accept = (u, more) => ({ uid: u.uid, version: '2026-12-24', at: fb.serverTimestamp(), ...more });
+  await no(fb.setDoc(ana.d('consents', id(ana)), accept(ana, { at: later(-864e5) })));
+  await no(fb.setDoc(ana.d('consents', id(ana, '2020-01-01')), accept(ana)));
+  await no(fb.setDoc(ana.d('consents', id(ana)), accept(ana, { nome: 'x' })));
+  await no(fb.setDoc(bia.d('consents', id(ana)), accept(ana)));
+  await no(fb.setDoc(fake.d('consents', id(fake)), accept(fake)));
+  await fb.setDoc(ana.d('consents', id(ana)), accept(ana));
+  await no(fb.setDoc(ana.d('consents', id(ana)), accept(ana)));
+  await no(fb.setDoc(admin.d('consents', id(ana)), accept(ana)));
+  await no(fb.getDoc(bia.d('consents', id(ana))));
+  await no(fb.getDocs(staff.c('consents')));
+  assert.equal((await fb.getDocs(admin.c('consents'))).size, 1);
+  assert.equal((await fb.getDocs(fb.query(ana.c('consents'), fb.where('uid', '==', ana.uid)))).size, 1);
+  assert.equal((await fb.getDocs(fb.query(bia.c('consents'), fb.where('uid', '==', bia.uid)))).size, 0);
+  await no(fb.deleteDoc(admin.d('consents', id(ana))));
+  await fb.deleteDoc(ana.d('consents', id(ana)));
+});
