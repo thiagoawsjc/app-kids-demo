@@ -19,6 +19,20 @@ export function period(type, at, offset = 0) {
   return { start: start + ZONE, end: end + ZONE, label };
 }
 
+// O filtro do Relatório e dos Chamados: um dos tipos acima, ou as datas escolhidas (`back` vem como 2026-12-01~2026-12-24; sem elas, os últimos 30 dias).
+export function filterOf(type, back, now = Date.now()) {
+  if (type !== 'periodo') {
+    const kind = Object.hasOwn(TYPES, type || '') ? type : 'mes';
+    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
+    return { type: kind, offset, ...period(kind, now, offset) };
+  }
+  const dayOf = (at) => new Date(at - ZONE).toISOString().slice(0, 10);
+  const valid = (s) => /^20\d\d-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s));
+  const found = String(back || '').split('~');
+  const [from, to] = found.length === 2 && found.every(valid) ? found.sort() : [dayOf(now - 29 * 864e5), dayOf(now)];
+  return { type, from, to, start: Date.parse(from) + ZONE, end: Date.parse(to) + 864e5 + ZONE };
+}
+
 // Presenças e chamados de uma criança, separados por período, do mais novo para o mais antigo.
 export function byPeriod(type, entries, calls) {
   const rows = new Map();

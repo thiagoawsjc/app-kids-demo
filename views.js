@@ -1,5 +1,6 @@
 import { html, raw } from './html.js';
-import { SKILLS } from './acessos.js';
+import { ACCESS, accessOfRole } from './acessos.js';
+import { bars, chart, roomColor } from './grafico.js';
 import { averages, calendarSection, inOut } from './calendario.js';
 import { NO_EVENT, eventEnd, eventOf, eventStart, eventTotals, nextEvent, opens, presences, totals } from './cultos.js';
 import { TYPES, period } from './periodo.js';
@@ -70,6 +71,7 @@ const ICONS = {
   look: '<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18c1.600 0 2.500-1.300 2.500-3 0-5-3.800-9-8.500-9z"/><path d="M8 11.500h.01M11 7.800h.01M15.500 9h.01"/>',
   family: '<circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="12" cy="14.500" r="2.200"/><path d="M2 19c0-4 2-6 5-6M22 19c0-4-2-6-5-6M8 21.500c0-2.500 1.500-3.800 4-3.800s4 1.300 4 3.800"/>',
   form: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.500 9l1.200 1.200L12 8M14.500 9.500h1.500M8.500 15l1.200 1.200L12 14M14.500 15.500h1.500"/>',
+  config: '<circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.650 1.650 0 0 0 .33 1.820l.06.06a2 2 0 0 1-2.830 2.830l-.06-.06a1.650 1.650 0 0 0-2.820 1.180V21a2 2 0 0 1-4 0v-.09A1.650 1.650 0 0 0 7.180 19.730l-.06.06a2 2 0 0 1-2.830-2.830l.06-.06A1.650 1.650 0 0 0 3.090 14H3a2 2 0 0 1 0-4h.09A1.650 1.650 0 0 0 4.270 7.180l-.06-.06a2 2 0 0 1 2.830-2.830l.06.06A1.650 1.650 0 0 0 10 3.090V3a2 2 0 0 1 4 0v.09a1.650 1.650 0 0 0 2.820 1.180l.06-.06a2 2 0 0 1 2.830 2.830l-.06.06A1.650 1.650 0 0 0 20.910 10H21a2 2 0 0 1 0 4h-.09a1.650 1.650 0 0 0-1.510 1z"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
 };
 // Botões só com o símbolo. O nome fica para o leitor de tela e para quem para o dedo ou o mouse em cima.
@@ -145,7 +147,7 @@ const pushCard = (state) => ({
 })[state];
 export const homePage = ({ user, children, people, whatsappEnabled, isStaff, notice, push }) => {
   const pickers = people.filter((p) => p.can_pickup && p.has_photo);
-  return html`<main>${notice && html`<p class="msg" role="status">${notice}</p>`}
+  return html`<main class="home">${notice && html`<p class="msg" role="status">${notice}</p>`}
 ${isStaff && html`<a class="btn dark" href="/equipe">${t('inicio_equipe')}</a>`}
 ${whatsappEnabled && user.self.whatsapp && !user.self.whatsapp_verified_at && html`<form method="post" action="/whatsapp"><p class="msg warn">Falta confirmar seu WhatsApp ${formatWhatsapp(user.self.whatsapp)}.</p><button class="alt">Receber código no WhatsApp</button></form>`}
 <div class="row"><h1 class="grow">${t('inicio_filhos')}</h1>${children.length > 0 && iconLink('plus', 'Cadastrar outra criança', '/filhos/novo', 'fill')}</div>
@@ -170,18 +172,19 @@ const foodNote = (food) => realFood(food) && html`<p class="msg warn">Restriçã
 // O que a pessoa que entrou pode ver e fazer (acessos.js). O nuvem.js troca ao entrar; quem não pode não vê o botão.
 let allowed = () => true;
 export const setAccess = (can) => { allowed = can; };
+const may = (admin, key) => admin && allowed(key);
 // O botão da gestão fica verde enquanto há culto: de 1 hora antes, quando a entrada abre, até o fim.
 let services = () => [];
 export const setServices = (list) => { services = list; };
 export const isLive = () => Boolean(eventOf(Date.now(), services()));
 const staffNav = (admin, here) => html`<nav class="menu">${[
   allowed('qr') && ['qr', '/equipe/camera', t('menu_qr')], ['now', '/equipe', t('menu_resumo')],
-  admin && ['manage', '/equipe/criancas', t('menu_gerenciar')], ['me', '/', t('menu_eu')],
+  admin && ['manage', allowed('criancas') ? '/equipe/criancas' : '/equipe/gerenciar', t('menu_gerenciar')], ['me', '/', t('menu_eu')],
 ].filter(Boolean).map(([key, href, label]) => html`<a href="${href}" class="${key}${key === 'now' && isLive() ? ' live' : ''}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
 const manageTop = (admin, here, notice, message, title = 'Crianças') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="menu three">${[
   ['criancas', 'Crianças', 'kids'], ['pais', 'Pais', 'family'], ['salas', 'Salas', 'door'], ['cadastro', 'Cadastro', 'form'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
-].map(([key, label, symbol]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[symbol])}<span>${label}</span></a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
+].filter(([key]) => key === 'gerenciar' || allowed({ calendario: 'report', relatorio: 'report' }[key] || key)).map(([key, label, symbol]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[symbol])}<span>${label}</span></a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
 <button id="abrir" type="button">Abrir a câmera</button><video id="camera" playsinline muted hidden></video><p id="aviso" class="soft" role="status"></p></main>`;
@@ -209,7 +212,7 @@ const roomTitle = (rooms, name) => { const r = rooms.find((x) => x.name === name
 // `inside`: crianças que entraram e ainda não saíram, com o nome da sala e o chamado aberto, se houver.
 // `detail` diz a sala e o cadastro de cada criança, os chamados do dia e o nome de quem confirmou cada leitura.
 const eventWhen = (e) => `${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(eventStart(e)).replace('-feira', '')}, ${e.from} às ${e.to}`;
-const addEvent = (admin) => admin && iconLink('plus', 'Adicionar culto', '/equipe/culto/novo', 'fill');
+const addEvent = (admin) => may(admin, 'events') && iconLink('plus', 'Adicionar culto', '/equipe/culto/novo', 'fill');
 // Uma entrada ou saída em linhas curtas: quando, de que forma e quem. `manual` só existe quando foi liberada pelo administrador.
 const moveCard = (k, staff, when = time) => {
   const person = `${k.person_name}${k.relation && `, ${k.relation.toLowerCase()}`}`;
@@ -224,11 +227,11 @@ function kidFold(c, { key, admin, detail, moves, parent, openRooms, visit, left 
   const id = `${key} ${c.id}`;
   const mine = moves.filter((k) => k.child_id === c.id && (!visit || visit.visits.some((p) => p.at === k.at || p.out === k.at))).sort((a, b) => a.at - b.at);
   const family = parent?.(c.id);
-  return html`<li data-child="${c.id}" data-name="${c.name}" class="${visit?.calls.length || c.call ? 'was-called' : ''}"><details class="kid-fold" data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary><span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth && ageText(c.birth)}${family && `${c.birth ? ', ' : ''}${family}`}</small></span>${left ? html`<small class="soft">Já saiu</small>` : unanswered([c])}</summary>
-<div class="stack">${(c.has_photo || realFood(c.food)) && html`<div class="row">${c.has_photo && pic('crianca', c)}${foodNote(c.food)}</div>`}
+  return html`<li data-child="${c.id}" data-name="${c.name}" class="${visit?.calls.length || c.call ? 'was-called' : ''}"><details class="kid-fold" data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth && ageText(c.birth)}${family && `${c.birth ? ', ' : ''}${family}`}</small></span>${left ? html`<small class="soft">Já saiu</small>` : unanswered([c])}</summary>
+<div class="stack">${foodNote(c.food)}
 ${detail && mine.length ? mine.map((k) => moveCard(k, detail.staff)) : c.inside_at && html`<p>Entrou às <strong>${time(c.inside_at)}</strong></p>`}
 ${visit?.calls.map((k) => html`<p>Pais chamados às <strong>${time(k.at)}</strong>: ${k.reason}</p>`)}${!left && c.call?.seen_at && html`<p class="in">Responsável respondeu às ${time(c.call.seen_at)}</p>`}
-<div class="kid-do">${!left && html`${callTag(c.call, c, true)}${admin && html`<a class="mini out" href="/equipe/saida/${c.id}" aria-label="Dar saída de ${c.name}">Dar saída</a>`}`}${allowed('report') && html`<a class="mini card-link" href="/equipe/historico/${c.id}">Ver ficha</a>`}</div>${parentsLine}</div></details></li>`;
+<div class="kid-do">${!left && html`${callTag(c.call, c, true)}${may(admin, 'manual') && html`<a class="mini out" href="/equipe/saida/${c.id}" aria-label="Dar saída de ${c.name}">Dar saída</a>`}`}${allowed('report') && html`<a class="mini card-link" href="/equipe/historico/${c.id}">Ver ficha</a>`}</div>${parentsLine}</div></details></li>`;
 }
 const unanswered = (list) => list.some((c) => c.call && !c.call.seen_at) && html`<span class="dot">sem resposta</span>`;
 // As salas com quem está agora e, depois, quem já saiu (`gone`, só no culto de hoje).
@@ -249,7 +252,7 @@ export function todayBody(e, { inside, rooms, pickups, detail, events, admin, op
   const now = new Set(here.map((c) => c.id));
   const gone = (session?.rooms || []).map((x) => ({ ...x, kids: x.kids.filter((c) => !now.has(c.id)) }));
   const total = here.length + gone.reduce((n, x) => n + x.kids.length, 0);
-  return html`<div class="row"><p class="grow">${count(detail ? total : here.length)}${session?.calls > 0 && html` ${callBadge(session.calls)}`}</p>${admin && html`${Date.now() < eventEnd(e) && html`<a class="mini in" href="/equipe/criancas">Dar entrada</a>`}${iconLink('pencil', `Editar ${e.name}`, `/equipe/culto/${e.id}/editar`)}`}</div>
+  return html`<div class="row"><p class="grow">${count(detail ? total : here.length)}${session?.calls > 0 && html` ${callBadge(session.calls)}`}</p>${Date.now() < eventEnd(e) && may(admin, 'manual') && allowed('criancas') && html`<a class="mini in" href="/equipe/criancas">Dar entrada</a>`}${may(admin, 'events') && iconLink('pencil', `Editar ${e.name}`, `/equipe/culto/${e.id}/editar`)}</div>
 ${roomsNow({ key: e.id, inside: here, gone, rooms, admin, openRooms, detail, parent, moves: pickups, visits: new Map((session?.rooms || []).flatMap((x) => x.kids).map((c) => [c.id, c])) })}${!detail && html`<p class="soft" role="status">Carregando…</p>`}`;
 }
 export function daySection({ inside, rooms, pickups, detail, admin, openRooms, events, parent }) {
@@ -316,11 +319,11 @@ ${p.whatsapp && whatsappButton(p.whatsapp, t('whatsapp', { responsavel: p.name.s
 const older = (name, old, face) => old?.length > 0 && html`<div><small>Antes: ${name.split(' ')[0]}</small>${old.map((h) => { const label = `Foto de ${name} até ${dateOf(h.at)}`; return html`<button type="button" data-troca="${face}" aria-label="Ver grande: ${label}"><img src="/foto/historico/${h.id}" alt="${label}"></button>`; })}</div>`;
 
 // `back` é para onde o administrador volta depois de criar o culto: ler~código, entrada~criança ou chamar~criança.
-const problemText = (problem, admin, back) => html`<h1>${problem.title}</h1><p>${problem.text}</p>${problem.next && html`<p class="msg">${problem.next}</p>`}${problem.create && (admin
+const problemText = (problem, admin, back) => html`<h1>${problem.title}</h1><p>${problem.text}</p>${problem.next && html`<p class="msg">${problem.next}</p>`}${problem.create && (may(admin, 'events')
   ? html`<a class="btn" href="/equipe/culto/novo/${back}">Criar culto agora</a>` : html`<p>Peça ao administrador para criar o culto.</p>`)}`;
 export const noEventPage = ({ problem, admin, title, up, back }) => html`<main>${staffNav(admin, 'now')}${heading(title, up)}${problemText(problem, admin, back)}</main>`;
 export const resultPage = ({ pass: p, problem, admin }) => problem
-  ? html`<div class="status no" role="alert">${t('ler_nao')}</div><main>${problemText(problem, admin, `ler~${p?.id}`)}<a class="btn${problem.create && admin ? ' alt' : ''}" href="/equipe/camera">Ler outro QR Code</a></main>`
+  ? html`<div class="status no" role="alert">${t('ler_nao')}</div><main>${problemText(problem, admin, `ler~${p?.id}`)}<a class="btn${problem.create && may(admin, 'events') ? ' alt' : ''}" href="/equipe/camera">Ler outro QR Code</a></main>`
   : html`<main class="verify"><div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? t('ler_entrada') : t('ler_retirada')}</div><div class="faces">
 <section class="who"><div class="face">${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo })}</div><div><h1>${p.child}</h1><p>${ageText(p.birth)}</p><p class="named">${roomIcon(p.room_icon)}<strong>${p.room || 'Sala a definir'}</strong></p></div></section>
 <section class="who"><div class="face">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}</div><div><p class="soft">${isEntry(p) ? 'Fez o cadastro' : 'Quem vai retirar'}</p><h2>${p.person}</h2><p>${p.relation}</p>${(p.cpf_mask || p.cpf) && html`<p class="soft">CPF <span class="nowrap">${p.cpf_mask || maskCpf(p.cpf)}</span></p>`}</div></section>
@@ -332,10 +335,11 @@ export const roomsPage = ({ children, rooms, notice }) => html`<main>${manageTop
 <div class="row"><h2 class="grow">Salas</h2>${iconLink('plus', 'Adicionar sala', '/equipe/sala/nova', 'fill')}</div>
 ${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIcon(r.icon, 'big') || html`<span class="sala big none" aria-hidden="true">${r.name[0]}</span>`}<div class="grow"><strong>${r.name}</strong>${roomAges(r) || html` <a class="ages-of none" href="/equipe/sala/${r.id}">Colocar idade</a>`}<p class="soft">${count(children.filter((c) => c.room === r.name).length).toLowerCase()}</p></div>${iconLink('pencil', `Editar sala ${r.name}`, `/equipe/sala/${r.id}`)}${removeButton(`Remover sala ${r.name}`, `/equipe/salas/${r.id}/excluir`)}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}</main>`;
 
+const roomFilter = (children, rooms) => children.length > 0 && html`<div class="per-room" role="group" aria-label="Mostrar só uma sala"><button type="button" data-filtro="" aria-pressed="true">Todas <strong>${children.length}</strong></button>${[...rooms, null].map((r) => [r, children.filter((c) => (c.room || null) === (r?.name || null)).length]).filter(([r, n]) => r || n).map(([r, n]) => html`<button type="button" data-filtro="${r ? r.name : '-'}" aria-pressed="false">${roomIcon(r?.icon)}${r ? r.name : 'Sem sala'} <strong>${n}</strong></button>`)}</div>`;
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${manageTop(admin, 'criancas', notice)}
-${admin && html`<h2>Crianças</h2>`}${children.length > 0 && html`<div class="per-room" role="group" aria-label="Mostrar só uma sala"><button type="button" data-filtro="" aria-pressed="true">Todas <strong>${children.length}</strong></button>${[...rooms, null].map((r) => [r, children.filter((c) => (c.room || null) === (r?.name || null)).length]).filter(([r, n]) => r || n).map(([r, n]) => html`<button type="button" data-filtro="${r ? r.name : '-'}" aria-pressed="false">${roomIcon(r?.icon)}${r ? r.name : 'Sem sala'} <strong>${n}</strong></button>`)}</div>${searchBox}`}
+${admin && html`<h2>Crianças</h2>`}${roomFilter(children, rooms)}${children.length > 0 && searchBox}
 ${children.map((c) => html`<section class="card kid-card" data-na-sala="${c.room || '-'}" data-child="${c.id}" data-name="${c.name}"><div class="row">${kidPic(c)}<div class="grow"><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}</p>${parentsLine}${calledBadge(c.stats)}</div>${allowed('report') && iconLink('clock', `Histórico de ${c.name}`, `/equipe/historico/${c.id}`)}</div>${foodNote(c.food)}
-${allowed('room') ? html`<div class="row"><form class="grow" method="post" action="/equipe/criancas/${c.id}/sala"><label><span>Sala</span><select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room} (idade)` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form>${admin && (c.inside ? html`<a class="mini out" href="/equipe/saida/${c.id}">Dar saída</a>` : html`<a class="mini in" href="/equipe/entrada/${c.id}">Dar entrada</a>`)}</div>` : html`<p class="soft">${roomName(c.room)}</p>`}</section>`)}
+${html`<div class="row"><form class="grow" method="post" action="/equipe/criancas/${c.id}/sala"><label><span>Sala</span><select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room} (idade)` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form>${may(admin, 'manual') && (c.inside ? html`<a class="mini out" href="/equipe/saida/${c.id}">Dar saída</a>` : html`<a class="mini in" href="/equipe/entrada/${c.id}">Dar entrada</a>`)}</div>`}</section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
 // Uma família por cartão: quem fez o cadastro, os outros responsáveis e, abaixo, os filhos.
@@ -390,42 +394,26 @@ export const phrasesPage = ({ open, draft, message, notice }) => html`<main>${ma
 ${PHRASES.map(([id, name, items]) => html`<details class="card" ${id === open ? html`open` : ''}><summary><h2>${name}</h2><span class="soft">${Object.keys(items).length} frases${((n) => n > 0 && `, ${n} ${n === 1 ? 'mudada' : 'mudadas'}`)(Object.keys(items).filter(isChanged).length)}</span></summary>
 <form method="post" action="/equipe/frases/${id}">${Object.entries(items).map((item) => phraseField(item, id === open && draft))}<button>Salvar</button></form></details>`)}</main>`;
 
-// Todos os chamados do mês, do mais novo para o mais antigo. `who` mostra só os de uma pessoa da equipe.
 const dayName = (at) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(at));
-// Resposta rápida: já houve chamado hoje, e em qual culto?
-function todayCalls(called, groups, events) {
-  const total = called.filter((k) => k.at >= period('dia', Date.now()).start).length;
-  const held = events.filter((e) => e.day === today()).map((e) => ({ e, n: groups.find((g) => g.key === e.id)?.calls.length || 0 }));
-  const others = total - held.reduce((sum, x) => sum + x.n, 0);
-  return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${total}</strong></div>
-<ul class="rooms">${held.map(({ e, n }) => html`<li><span><strong>${e.name}</strong>${eventOf(Date.now(), events)?.id === e.id && html` <span class="ages-of">agora</span>`}<br><small class="soft">${e.from} às ${e.to}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`)}${others > 0 && html`<li><strong>${NO_EVENT}</strong><span>${calls(others)}</span></li>`}</ul>
-${!held.length && html`<p class="soft">Nenhum culto hoje.</p>`}</section>`;
-}
-// Só o administrador vê; a regra do banco também só aceita dele.
 const removeCall = (k) => removeButton(`Excluir chamado de ${k.child || ''} às ${time(k.at)}`, `/equipe/chamados/${k.id}/excluir`);
 
-export function callsPage({ offset, label, called, moves, events, who, notice }) {
-  const people = new Map();
-  for (const k of called) people.set(k.by, { name: people.get(k.by)?.name || k.by_name, n: (people.get(k.by)?.n || 0) + 1 });
-  const shown = called.filter((k) => !who || k.by === who);
-  const groups = callsByEvent({ moves, calls: shown, events });
-  const link = (id) => `/equipe/chamados/${offset}${id ? `/${id}` : ''}`;
-  return html`<main>${manageTop(true, 'chamados', notice)}
-${offset === 0 && todayCalls(called, callsByEvent({ moves, calls: called, events }), events)}
-<div class="row">${iconLink('back', 'Anterior', `/equipe/chamados/${offset - 1}`)}<h2 class="grow center">${label}</h2>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/chamados/${offset + 1}`) : html`<span class="sym"></span>`}</div>
-${called.length > 0 && html`<details class="card"><summary><h2>Quem chamou</h2><span class="soft">${who ? `${people.get(who)?.name || 'Ninguém'}: ${shown.length}` : `Todos: ${called.length}`}</span></summary><nav class="tabs"><a href="${link()}" ${who ? '' : html`aria-current="page"`}>Todos: ${called.length}</a>${[...people].sort((a, b) => b[1].n - a[1].n).map(([id, p]) => html`<a href="${link(id)}" ${who === id ? html`aria-current="page"` : ''}>${p.name}: ${p.n}</a>`)}</nav></details>`}
-<div class="calls">${groups.map(({ key, event, calls: list }) => fold(`chamados ${key}`, html`<span class="grow"><strong>${event ? event.name : NO_EVENT}</strong>${event && html`<br><small class="soft">${eventWhen(event)}</small>`}</span><span class="end">${callBadge(list.length)}</span>`, html`<ul>${list.map((k) => html`<li class="call-item"><div class="row"><strong class="when">${time(k.at)}</strong>${!event && html`<span class="soft">${dayName(k.at)}</span>`}<span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}${removeCall(k)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
-<p>${k.reason}</p><p class="soft">Quem chamou: <strong>${k.by_name}</strong>${k.parent && html`<br>Quem foi chamado: <strong>${k.parent}</strong>`}</p>
-${k.seen_at ? html`<p class="in">Respondeu às ${time(k.seen_at)}</p>` : !k.last && html`<p class="soft">Chamado de novo depois</p>`}</li>`)}</ul>`))}</div>
-${!shown.length && html`<p class="soft">Nenhum chamado neste mês.</p>`}</main>`;
+// O filtro de datas, igual em Relatório e Chamados.
+const filterBar = (base, f) => html`<nav class="tabs">${Object.entries({ ...TYPES, periodo: 'Período' }).map(([key, label]) => html`<a href="${base}/${key}" ${key === f.type ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>
+${f.type === 'periodo' ? html`<div class="two range" data-periodo="${base}/periodo"><label>De<input type="date" value="${f.from}" required></label><label>Até<input type="date" value="${f.to}" required></label></div>`
+    : html`<div class="row">${iconLink('back', 'Anterior', `${base}/${f.type}/${f.offset - 1}`)}<h3 class="grow center">${f.label}</h3>${f.offset < 0 ? iconLink('next', 'Próximo', `${base}/${f.type}/${f.offset + 1}`) : html`<span class="sym"></span>`}</div>`}`;
+// Só o que aconteceu: o culto abre as salas com chamado, e a sala abre quem foi chamado.
+const calledKid = (list, dated) => html`<li><h3><a href="/equipe/historico/${list[0].child_id}">${list[0].child}</a></h3>${list.map((k) => html`<div class="call-item row"><div class="grow"><strong class="when">${time(k.at)}</strong>${dated && html` <span class="soft">${dayName(k.at)}</span>`}<br>${k.reason}<br><span class="soft">Quem chamou: ${k.by_name}${k.parent && html`<br>Responsável: ${k.parent}`}</span>${k.seen_at ? html`<br><span class="in">Respondeu às ${time(k.seen_at)}</span>` : k.last && html`<br><span class="late">Sem resposta</span>`}</div>${removeCall(k)}</div>`)}</li>`;
+export function callsPage({ filter, called, moves, events, rooms, notice }) {
+  const by = (list, key) => [...list.reduce((all, k) => all.set(k[key], [...(all.get(k[key]) || []), k]), new Map())];
+  const groups = callsByEvent({ moves, calls: called, events });
+  return html`<main>${manageTop(true, 'chamados', notice)}<h2>Chamados</h2>${filterBar('/equipe/chamados', filter)}
+${groups.length ? html`<div class="room-list report calls">${groups.map(({ key, event, calls: list }) => fold(`chamados ${key}`, html`<span class="grow"><strong>${event ? event.name : NO_EVENT}</strong>${event && html`<br><small class="soft">${eventWhen(event)}</small>`}</span><span class="end">${callBadge(list.length)}</span>`,
+    html`<div class="room-list">${by(list, 'room').sort(([a], [b]) => (a ? rooms.findIndex((r) => r.name === a) : 99) - (b ? rooms.findIndex((r) => r.name === b) : 99)).map(([name, some]) => fold(`chamados ${key} ${name || ''}`, html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${callBadge(some.length)}</span>`, html`<ul>${by(some, 'child_id').map(([, own]) => calledKid(own, !event))}</ul>`))}</div>`))}</div>` : html`<p class="soft">Nenhum chamado.</p>`}</main>`;
 }
 
-const memberFields = (m = {}, types = []) => html`<label>Nome<input name="name" value="${m.name}" maxlength="120" required></label><label>E-mail que a pessoa usa para entrar<input type="email" name="email" value="${m.email}" required></label>
-<fieldset><legend>Acesso</legend>${[['staff', 'Lê QR Code, vê as crianças e chama os pais.'], ['admin', 'Faz tudo, inclusive equipe, salas e ajustes.']].map(([r, text]) => html`<label class="check"><input type="radio" name="role" value="${r}" ${r === (m.role || 'staff') ? html`checked` : ''}><span><strong>${roleName(r)}</strong><br>${text}</span></label>`)}</fieldset>
-<label>Tipo de professor<small>Só vale para professor. As chavinhas de cada tipo ficam em Equipe.</small><select name="type"><option value="">Sem tipo, acesso completo</option>${types.map((x) => html`<option value="${x.id}" ${x.id === m.type ? html`selected` : ''}>${x.name}</option>`)}</select></label>`;
-
-export const memberPage = ({ member: m, types }) => html`<main>${staffNav(true, 'manage')}${heading(m ? 'Editar pessoa' : 'Adicionar pessoa', '/equipe/gerenciar')}
-<form method="post" action="/equipe/membros${m ? '/editar' : ''}">${m && html`<input type="hidden" name="old" value="${m.email}">`}${memberFields(m, types)}<button>${m ? 'Salvar' : 'Adicionar'}</button></form></main>`;
+export const memberPage = ({ member: m }) => html`<main>${staffNav(true, 'manage')}${heading(m ? 'Editar pessoa' : 'Adicionar pessoa', '/equipe/gerenciar')}
+<form method="post" action="/equipe/membros${m ? '/editar' : ''}">${m && html`<input type="hidden" name="old" value="${m.email}">`}<label>Nome<input name="name" value="${m?.name}" maxlength="120" required></label><label>E-mail que a pessoa usa para entrar<input type="email" name="email" value="${m?.email}" required></label>
+<fieldset><legend>Acesso</legend>${['staff', 'admin'].map((r) => html`<label class="check"><input type="radio" name="role" value="${r}" ${r === (m?.role || 'staff') ? html`checked` : ''}><span><strong>${roleName(r)}</strong></span></label>`)}</fieldset><button>${m ? 'Salvar' : 'Adicionar'}</button></form></main>`;
 
 export const roomPage = ({ room: r, message }) => html`<main>${staffNav(true, 'manage')}${heading(r ? 'Editar sala' : 'Nova sala', '/equipe/salas')}${error(message)}
 <form method="post" action="/equipe/salas${r && `/${r.id}`}"><label>Nome da sala<input name="name" value="${r?.name}" maxlength="40" required></label>
@@ -434,21 +422,15 @@ export const roomPage = ({ room: r, message }) => html`<main>${staffNav(true, 'm
 <button>Salvar</button></form></main>`;
 
 // Uma chavinha salva sozinha ao ser tocada.
-const typeCard = (x, used) => html`<details class="room-fold" data-chave="tipo ${x.id}"><summary><strong class="grow">${x.name}</strong><span class="end soft">${used === 1 ? '1 pessoa' : `${used} pessoas`}</span></summary>
-<form method="post" action="/equipe/tipos/${x.id}">${SKILLS.map(([title, list]) => html`<fieldset><legend>${title}</legend>${list.map(([key, label, tip]) => html`<label class="switch"><span>${label}${tip && html`<small>${tip}</small>`}</span><input type="checkbox" role="switch" name="${key}" value="1" data-auto ${x[key] && html`checked`}></label>`)}</fieldset>`)}</form>
-<div class="row type-tools">${iconLink('pencil', `Mudar o nome de ${x.name}`, `/equipe/tipo/${x.id}`)}${removeButton(`Remover o tipo ${x.name}`, `/equipe/tipos/${x.id}/excluir`)}</div></details>`;
-export const typePage = ({ type: x }) => html`<main>${staffNav(true, 'manage')}${heading(x ? 'Mudar o nome' : 'Novo tipo de professor', '/equipe/gerenciar')}
-<form method="post" action="/equipe/tipos${x ? `/${x.id}/nome` : ''}"><label>Nome do tipo<input name="name" value="${x?.name}" maxlength="30" placeholder="Professor 4" required></label><button>Salvar</button></form></main>`;
-export const managePage = ({ me, staff, types, notice }) => html`<main>${manageTop(true, 'gerenciar', notice)}
-<div class="row"><h2 class="grow">Equipe</h2>${iconLink('plus', 'Adicionar pessoa', '/equipe/pessoa/nova', 'fill')}</div>
-<ul>${staff.map((m) => html`<li class="card"><div class="row"><div class="grow"><h3>${m.name || m.email}</h3>${m.name && html`<p class="soft mail">${m.email}</p>`}<p>${badge(m.role)}${m.role !== 'admin' && html` <span class="soft">${types.find((x) => x.id === m.type)?.name || 'Sem tipo, acesso completo'}</span>`}${m.email === me && html` <span class="soft">Você</span>`}</p></div>${iconLink('pencil', `Editar ${m.name || m.email}`, m.email === me ? '/meus-dados' : `/equipe/pessoa/${encodeURIComponent(m.email)}`)}${m.email !== me && removeButton(`Remover ${m.name || m.email} da equipe`, '/equipe/membros/excluir', html`<input type="hidden" name="email" value="${m.email}">`)}</div>
-${m.access && html`<p>${m.access.total ? html`<strong>${m.access.month}</strong> ${m.access.month === 1 ? 'acesso' : 'acessos'} neste mês, <strong>${m.access.total}</strong> no total.<br><span class="soft">Último: ${day(m.access.last)}</span>` : 'Nenhum acesso ainda.'}</p>`}</li>`)}</ul>
-<div class="row"><h2 class="grow">Tipos de professor</h2>${iconLink('plus', 'Adicionar tipo de professor', '/equipe/tipo/novo', 'fill')}</div>
-<p class="soft">Toque em um tipo para ligar ou desligar o que ele pode ver e fazer. Todos veem as crianças, a sala e a restrição alimentar. O tipo de cada pessoa é escolhido no lápis dela.</p>
-<div class="room-list">${types.map((x) => typeCard(x, staff.filter((m) => m.role !== 'admin' && m.type === x.id).length))}</div></main>`;
+export const accessPage = ({ saved, notice }) => html`<main>${staffNav(true, 'manage')}${heading('Liberações', '/equipe/gerenciar')}${notice && html`<p class="msg" role="status">${notice}</p>`}
+<div class="room-list">${Object.entries(ACCESS).map(([who, [name, groups]]) => { const can = accessOfRole(who === 'admin' ? 'admin' : 'staff', '', saved); return html`<details class="room-fold" data-chave="liberar ${who}"><summary><strong class="grow">O que o ${name.toLowerCase()} faz</strong></summary>
+<form method="post" action="/equipe/liberacoes/${who}">${groups.map(([title, list]) => html`<fieldset><legend>${title}</legend>${list.map(([key, label, tip]) => html`<label class="switch"><span>${label}${tip && html`<small>${tip}</small>`}</span><input type="checkbox" role="switch" ${key ? html`name="${key}" value="1" data-auto` : html`disabled`} ${(!key || can(key)) && html`checked`}></label>`)}</fieldset>`)}</form></details>`; })}</div></main>`;
+export const managePage = ({ me, staff, notice }) => html`<main>${manageTop(true, 'gerenciar', notice)}
+<div class="row"><h2 class="grow">Equipe</h2>${iconLink('plus', 'Adicionar pessoa', '/equipe/pessoa/nova', 'fill')}${iconLink('config', 'Configurar liberações', '/equipe/liberacoes')}</div>
+<ul class="team">${staff.map((m) => html`<li class="card"><div class="row"><div class="grow"><h3 class="${m.name ? '' : 'mail'}">${m.name || m.email}</h3><p>${badge(m.role)}${m.email === me && html` <span class="soft">Você</span>`}</p>${m.access && html`<p class="soft">${m.access.total ? `${m.access.month} ${m.access.month === 1 ? 'acesso' : 'acessos'} no mês, último ${day(m.access.last)}` : 'Nenhum acesso ainda'}</p>`}</div>${iconLink('pencil', `Editar ${m.name || m.email}`, m.email === me ? '/meus-dados' : `/equipe/pessoa/${encodeURIComponent(m.email)}`)}${m.email !== me && removeButton(`Remover ${m.name || m.email} da equipe`, '/equipe/membros/excluir', html`<input type="hidden" name="email" value="${m.email}">`)}</div></li>`)}</ul></main>`;
 
 const typeTabs = (type, href) => html`<nav class="tabs">${Object.entries(TYPES).map(([key, label]) => html`<a href="${href(key)}" ${key === type ? html`aria-current="page"` : ''}>${label}</a>`)}</nav>`;
-const callList = (list, admin) => html`<ul>${list.map((k) => html`<li class="row"><div class="grow"><strong>${day(k.at)}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></div>${admin && removeCall(k)}</li>`)}</ul>`;
+const callList = (list, admin) => html`<ul>${list.map((k) => html`<li class="row"><div class="grow"><strong>${day(k.at)}</strong><br><span class="soft">${k.reason}. Quem chamou: ${k.by_name}.</span></div>${may(admin, 'chamados') && removeCall(k)}</li>`)}</ul>`;
 // Um culto abre as salas, e uma sala abre as crianças. O amarelo marca onde os pais foram chamados.
 const callBadge = (n) => n > 0 && html`<span class="badge admin">${calls(n)}</span>`;
 const fold = (key, head, body) => html`<details class="room-fold" data-chave="${key}"><summary>${head}</summary>${body}</details>`;
@@ -460,11 +442,19 @@ const sessionRooms = (s, rooms) => html`<div class="room-list">${[...rooms.map((
     ? fold(`${s.key} ${r.name || ''}`, html`<span class="named">${roomTitle(rooms, r.name)}</span>${foldEnd(r)}`, html`<ul>${r.kids.map(reportKid)}</ul>`)
     : html`<div class="room-fold empty"><span class="named">${roomTitle(rooms, r.name)}</span><span class="end soft">Nenhuma criança</span></div>`))}</div>`;
 const sessionFold = (s, rooms) => fold(s.key, html`<span class="grow"><strong>${s.name}</strong><br><small class="soft">${s.when}</small></span>${s.kids ? foldEnd(s) : html`<span class="end soft">Nenhuma criança</span>`}`, sessionRooms(s, rooms));
-export const sessionBody = ({ session: s, rooms, admin, id }) => html`<div class="row"><p class="grow">${count(s.kids)}${s.calls > 0 && html` ${callBadge(s.calls)}`}</p>${admin && iconLink('pencil', `Editar ${s.name}`, `/equipe/culto/${id}/editar`)}</div>${sessionRooms(s, rooms)}`;
-export const reportPage = ({ admin, type, offset, label, list, rooms }) => html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}
-<h2>Crianças presentes</h2>${typeTabs(type, (key) => `/equipe/relatorio/${key}`)}
-<div class="row">${iconLink('back', 'Anterior', `/equipe/relatorio/${type}/${offset - 1}`)}<h3 class="grow center">${label}</h3>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/relatorio/${type}/${offset + 1}`) : html`<span class="sym"></span>`}</div>
-${list.length ? html`<div class="room-list report">${list.map((s) => sessionFold(s, rooms))}</div>` : html`<p class="soft">Nenhuma presença neste período.</p>`}</main>`;
+export const sessionBody = ({ session: s, rooms, admin, id }) => html`<div class="row"><p class="grow">${count(s.kids)}${s.calls > 0 && html` ${callBadge(s.calls)}`}</p>${may(admin, 'events') && iconLink('pencil', `Editar ${s.name}`, `/equipe/culto/${id}/editar`)}</div>${sessionRooms(s, rooms)}`;
+// Cada sala tem o seu gráfico e a sua lista prontos; o botão só mostra um deles (grafico.js).
+export function reportPage({ admin, filter, list, rooms }) {
+  const kidsIn = (name) => new Set(list.flatMap((s) => s.rooms.filter((r) => name === undefined || r.name === name).flatMap((r) => r.kids.map((c) => c.id)))).size;
+  const names = [...rooms.map((r) => r.name), ...(kidsIn(null) ? [null] : [])];
+  const only = (name) => list.map((s) => { const r = s.rooms.find((x) => x.name === name); return r && { ...s, key: `${s.key} so`, rooms: [r], kids: r.kids.length, calls: r.calls }; }).filter(Boolean);
+  const view = (key, found) => html`<section class="stack" data-visao="${key}" ${key ? html`hidden` : ''}>${chart(bars(found, filter.type, (filter.end - filter.start) / 864e5), rooms)}
+${found.length ? html`<div class="room-list report">${found.map((s) => sessionFold(s, key ? rooms.filter((r) => r.name === s.rooms[0].name) : rooms))}</div>` : html`<p class="soft">Nenhuma presença neste período.</p>`}</section>`;
+  const button = (key, label, n, color) => html`<button type="button" data-visao="${key}" aria-pressed="${String(!key)}">${color && html`<i style="background:${color}"></i>`}${label} <strong>${n}</strong></button>`;
+  return html`<main>${manageTop(admin, 'relatorio', null, null, 'Relatório')}<h2>Crianças presentes</h2>${filterBar('/equipe/relatorio', filter)}
+${kidsIn() > 0 && html`<div class="per-room" role="group" aria-label="Mostrar só uma sala">${button('', 'Todas', kidsIn())}${names.map((name) => button(`sala ${name || ''}`, name || 'Sem sala', kidsIn(name), roomColor(rooms, name)[0]))}</div>`}
+${view('', list)}${kidsIn() > 0 && names.map((name) => view(`sala ${name || ''}`, only(name)))}</main>`;
+}
 
 // Cultos do mês, do mais novo para o mais antigo, e os próximos já marcados.
 export const eventPage = ({ admin, event: e, events, moves, rooms, room, calls: called, notice }) => {
@@ -472,7 +462,7 @@ export const eventPage = ({ admin, event: e, events, moves, rooms, room, calls: 
   const over = Date.now() > Date.parse(`${e.day}T${e.to}:00-03:00`);
   const groups = [...rooms.map((r) => r.name), null].map((name) => [name, s.kids.filter((k) => (room(k.child_id) || null) === name)]).filter(([, list]) => list.length);
   return html`<main>${staffNav(admin, 'now')}${heading(e.name, '/equipe/calendario')}${notice && html`<p class="msg" role="status">${notice}</p>`}
-<div class="row"><p class="grow">${eventWhen(e)}</p>${admin && html`${iconLink('pencil', `Editar ${e.name}`, `/equipe/culto/${e.id}/editar`)}${removeButton(`Remover ${e.name}`, `/equipe/cultos/${e.id}/excluir`)}`}</div>
+<div class="row"><p class="grow">${eventWhen(e)}</p>${may(admin, 'events') && html`${iconLink('pencil', `Editar ${e.name}`, `/equipe/culto/${e.id}/editar`)}${removeButton(`Remover ${e.name}`, `/equipe/cultos/${e.id}/excluir`)}`}</div>
 <div class="facts three"><div>${t('resumo_entraram')}<strong>${s.entered}</strong></div><div>${t('resumo_sairam')}<strong>${s.out}</strong></div><div>${t('resumo_faltam')}<strong>${s.left}</strong></div></div>
 <p>${called ? `Pais chamados: ${times(called)}.` : 'Nenhum chamado neste culto.'}</p>${over && s.left > 0 && html`<p class="msg warn">${s.left === 1 ? '1 criança ficou' : `${s.left} crianças ficaram`} sem a baixa de saída.</p>`}
 ${groups.map(([name, list]) => html`<section class="stack"><h2 class="named">${roomTitle(rooms, name)}</h2><p class="soft">${count(list.length)}</p><ul class="rooms">${list.map((k) => html`<li><a href="/equipe/historico/${k.child_id}">${k.child}</a><span>${time(k.at)}${k.out ? ` às ${time(k.out)}` : html` <span class="soft">sem saída</span>`}</span></li>`)}</ul></section>`)}
@@ -494,9 +484,9 @@ const panelButton = (key, label, symbol, open) => html`<button type="button" cla
 export const AHEAD = 12; // meses para a frente, para ver e marcar os próximos cultos
 export const calendarPage = ({ admin, notice, message, draft, offset, label, data }) => html`<main>${manageTop(admin, 'calendario', notice, null, 'Calendário')}
 ${calendarSection({ data, label, previous: `/equipe/calendario/${offset - 1}`, next: offset < AHEAD && `/equipe/calendario/${offset + 1}`, link: (id) => `/equipe/historico/${id}`, service: (id) => `/equipe/culto/${id}`,
-    add: admin && ((day) => iconLink('plus', 'Adicionar culto neste dia', `/equipe/culto/novo/dia~${day}`, 'fill')),
-    tools: html`<div class="row panels">${panelButton('medias', 'Média de cada culto no mês', 'chart')}${admin && panelButton('cores', 'Mudar as cores', 'look', message)}</div>
-<section class="card" data-detalhe="medias" hidden><h2>Média de cada culto</h2>${averages(data)}</section>${admin && html`<section class="card" data-detalhe="cores" ${message ? '' : html`hidden`}><h2>Mudar as cores</h2>${levelsForm(draft, message)}</section>`}` })}</main>`;
+    add: may(admin, 'events') && ((day) => iconLink('plus', 'Adicionar culto neste dia', `/equipe/culto/novo/dia~${day}`, 'fill')),
+    tools: html`<div class="row panels">${panelButton('medias', 'Média de cada culto no mês', 'chart')}${may(admin, 'ajustes') && panelButton('cores', 'Mudar as cores', 'look', message)}</div>
+<section class="card" data-detalhe="medias" hidden><h2>Média de cada culto</h2>${averages(data)}</section>${may(admin, 'ajustes') && html`<section class="card" data-detalhe="cores" ${message ? '' : html`hidden`}><h2>Mudar as cores</h2>${levelsForm(draft, message)}</section>`}` })}</main>`;
 
 export const historyPage = ({ admin, type, child: c, rows, called, notice, moves = [], staff }) => html`<main>${staffNav(admin, 'manage')}${heading('Histórico', '/equipe/criancas')}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>
@@ -522,12 +512,20 @@ ${parents && html`<h3>Responsáveis</h3><p>${parents}</p>`}
 <a class="btn alt" href="/equipe/historico/${c.id}/mes">Ver histórico completo</a>`;
 }
 
+// Uma criança por linha, com os responsáveis ao lado. Tocar em uma foto abre ela grande, com as antigas.
+const face = (kind, x, text) => html`<figure><a href="/equipe/foto/${kind}/${x.id}">${pic(kind, x)}</a><figcaption>${x.name}${text && html`<br><span class="soft">${text}</span>`}</figcaption></figure>`;
+export const albumPeople = (people) => html`${people.map((p) => face('pessoa', p, p.relation))}`;
+export const albumPage = ({ children, rooms, notice, people }) => html`<main>${manageTop(true, 'fotos', notice)}
+<div class="row"><h2 class="grow">Fotos</h2>${iconLink('clock', 'Fotos trocadas', '/equipe/fotos/trocadas')}</div>${roomFilter(children, rooms)}
+<ul class="album">${children.map((c) => html`<li class="card" data-child="${c.id}" data-na-sala="${c.room || '-'}"><div class="faces-row">${face('crianca', c, ageText(c.birth))}<div class="faces-row" data-familia="${c.uid}">${people && albumPeople(people)}</div></div><p class="named">${roomIcon(c.room_icon)}<span>${c.room || 'Sem sala'}</span></p></li>`)}</ul>
+${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
+export const photoCard = ({ kind, row, old }) => html`<h2>${row.name}</h2><div class="big-photo">${pic(kind, row)}</div>${old.length > 0 && html`<h3>Fotos antigas</h3><div class="photos">${old.map((h) => html`<figure>${pic('historico', { ...h, has_photo: true })}<figcaption>Até ${dateOf(h.at)}</figcaption></figure>`)}</div><p><a href="/equipe/fotos/trocadas">Ver ou apagar fotos trocadas</a></p>`}`;
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}
-<p class="soft">Fotos trocadas ficam guardadas aqui.</p>
+${heading('Fotos trocadas', '/equipe/fotos')}
 <ul>${changes.map((h) => html`<li class="card"><div class="row"><div class="grow"><h3>${h.name}</h3><p class="soft">${h.kind === 'crianca' ? 'Criança' : 'Responsável'}, trocada em ${day(h.at)}</p></div>${removeButton('Apagar foto antiga', `/equipe/fotos/${h.id}/excluir`)}</div>
 <div class="row"><figure>${pic('historico', { ...h, has_photo: true })}<figcaption>Antes</figcaption></figure>${h.now ? html`<figure>${pic(h.kind, h.now)}<figcaption>Atual</figcaption></figure>` : html`<p class="soft">O cadastro foi excluído pela família.</p>`}</div>
 </li>`)}</ul>
-${!changes.length && html`<p class="soft">Nenhuma foto foi trocada ainda.</p>`}${more && html`<a class="btn alt" href="/equipe/fotos/${more}">Ver mais antigas</a>`}</main>`;
+${!changes.length && html`<p class="soft">Nenhuma foto foi trocada ainda.</p>`}${more && html`<a class="btn alt" href="/equipe/fotos/trocadas/${more}">Ver mais antigas</a>`}</main>`;
 
 export const messagePage = ({ title, text }) => html`<main><h1>${title}</h1><p>${text}</p><a class="btn" href="/">Voltar ao início</a></main>`;
 export const fields = { cpf: formatCpf, whatsapp: formatWhatsapp };

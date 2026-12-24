@@ -4,7 +4,7 @@ import { MAX, PHRASES, isChanged, readTexts, setTexts, t, wordsOf } from '../tex
 import { THEMES, options, readOptions, readRequired, required, setOptions } from '../opcoes.js';
 import { byFamily } from '../buscar.js';
 import { properName, realFood } from '../validate.js';
-import { accessOfRole, typeList, withName, withSkills, withoutType } from '../acessos.js';
+import { accessOfRole, readAccess } from '../acessos.js';
 
 test('frase mudada vale no app, e vazia volta à original', () => {
   setTexts({ chamado_botao: 'Já vou', entrar_titulo: '' });
@@ -53,15 +53,14 @@ test('famílias: quem fez o cadastro primeiro, com os filhos da mesma conta', ()
 test('nomes padronizados', () => {
   assert.deepEqual(['LIVIA DE ANDRADE WIELEWSKI', 'joão d\'ávila dos santos', 'ANA-MARIA E SILVA', 'Davi Lima'].map(properName), ['Livia de Andrade Wielewski', 'João D\'Ávila dos Santos', 'Ana-Maria e Silva', 'Davi Lima']);
 });
-test('tipos de professor', () => {
-  assert.equal(accessOfRole('admin')('qr'), true);
-  assert.equal(accessOfRole('staff', 'p1', null)('qr'), true); // nenhum tipo salvo ainda
-  const saved = withSkills(null, 'p1', { report: '1' });
-  assert.deepEqual(['report', 'qr'].map(accessOfRole('staff', 'p1', saved)), [true, false]);
-  assert.equal(accessOfRole('staff', '', saved)('qr'), true);
-  assert.equal(accessOfRole('staff', 'sumiu', saved)('qr'), false);
-  assert.equal(accessOfRole(undefined)('qr'), false);
-  assert.ok(withName(saved, undefined, 'professor 2', 'x').problem);
-  assert.equal(typeList(withName(saved, undefined, 'Auxiliar', 'x').data).at(-1).name, 'Auxiliar');
-  assert.equal(typeList(withoutType(saved, 'p1')).length, 3);
+test('liberações do professor e do administrador', () => {
+  assert.equal(accessOfRole('admin')('fotos'), true);
+  assert.equal(accessOfRole('staff', '', null)('qr'), true); // ninguém mexeu ainda
+  const old = { p1: { name: 'Professor 1', report: true, qr: false } };
+  assert.deepEqual(['report', 'qr'].map(accessOfRole('staff', 'p1', old)), [true, false]); // tipo antigo, até salvar as novas
+  assert.equal(accessOfRole('staff', 'sumiu', old)('qr'), false);
+  const saved = { ...old, ...readAccess('professor', { qr: '1' }), ...readAccess('admin', { fotos: '1' }) };
+  assert.deepEqual(['report', 'qr'].map(accessOfRole('staff', 'p1', saved)), [false, true]);
+  assert.deepEqual(['fotos', 'frases', 'people'].map(accessOfRole('admin', '', saved)), [true, false, true]);
+  assert.equal(accessOfRole(undefined, '', saved)('qr'), false);
 });

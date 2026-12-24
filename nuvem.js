@@ -8,14 +8,15 @@ import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
 import { eventList, eventStart, eventOf, opens, presences, readEvent } from './cultos.js';
-import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupAlbum, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
 import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
-import { TYPES, byPeriod, period } from './periodo.js';
+import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
-import { accessOfRole, typeList, withName, withSkills, withoutType } from './acessos.js';
+import { ACCESS, accessOfRole, readAccess } from './acessos.js';
+import { setupReport } from './grafico.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -265,6 +266,11 @@ const openKid = (id) => openSheet(async () => {
   const parents = people.sort((a, b) => b.is_self - a.is_self || byName(a, b)).map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ');
   return v.kidCard({ ...found, parents, events: eventList(brand.events) });
 }, { image, go, explain });
+const openPhotos = (kind, id) => openSheet(async () => {
+  const [row, old] = await Promise.all([get(kind === 'crianca' ? 'children' : 'people', id), list('photos', fb.where('owner_id', '==', id))]);
+  if (!row) return html`<h2>Foto não encontrada</h2><p>O cadastro pode ter sido removido pela família.</p>`;
+  return v.photoCard({ kind, row: remember([row])[0], old: remember(old).map(times).sort((a, b) => b.at - a.at) });
+}, { image, go, explain });
 // Um culto da lista do Resumo só é buscado quando alguém toca nele.
 async function openEvent(box) {
   const id = box.dataset.culto;
@@ -423,23 +429,23 @@ const pages = {
     return () => show(entry ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
   },
   async report(type, back) {
-    const kind = TYPES[type] ? type : 'mes';
-    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
-    const p = period(kind, Date.now(), offset);
-    const { list: found, rooms } = await sessionsIn(p.start, p.end);
-    return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, rooms, list: found }));
+    const filter = filterOf(type, back);
+    const { list: found, rooms } = await sessionsIn(filter.start, filter.end);
+    return () => { show('Relatório', v.reportPage({ admin: me.role === 'admin', filter, rooms, list: found })); setupReport(root); };
   },
   // Quem chamou, quem foi chamado, quando e a resposta. A resposta fica só no último chamado de cada criança (coleção calls).
-  async calls(back, who, notice) {
-    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
-    const p = period('mes', Date.now(), offset);
-    const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
-    const [events, log, moves, last, here] = await Promise.all([freshEvents(), list('call_log', ...range), list('pickups', ...range), list('calls', ...range), list('children', fb.where('inside_at', '>', halfDay()))]);
-    const inside = new Set(here.map((c) => c.id));
+  async calls(type, back, notice) {
+    const filter = filterOf(type, back);
+    const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(filter.start)), fb.where('at', '<', fb.Timestamp.fromMillis(filter.end))];
+    const [events, log] = await Promise.all([freshEvents(), list('call_log', ...range)]);
+    // Sem nenhum chamado, não gasta leituras com o resto.
+    const [moves, last, rooms] = log.length ? await Promise.all([list('pickups', ...range), list('calls', ...range), list('rooms')]) : [[], [], []];
+    const all = async (ids, load) => new Map(await Promise.all([...new Set(ids)].map(async (id) => [id, await load(id)])));
+    const [kids, families] = await Promise.all([all(log.map((k) => k.child_id), (id) => get('children', id)), all(log.map((k) => k.uid), (uid) => get('people', uid))]);
     const answers = new Map(last.map((k) => [k.log, ms(k.seen_at)]));
-    const names = new Map(await Promise.all([...new Set(log.map((k) => k.uid))].map(async (uid) => { const x = await get('people', uid); return [uid, x && `${x.name} (${x.relation.toLowerCase()})`]; })));
-    const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id), inside: inside.has(k.child_id) }));
-    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, moves: moves.map(times), events, who, notice }));
+    const parent = (x) => x && `${x.name} (${x.relation.toLowerCase()})`;
+    const called = log.map(times).map((k) => ({ ...k, room: roomOf(kids.get(k.child_id), rooms).room || null, parent: parent(families.get(k.uid)), last: answers.has(k.id), seen_at: answers.get(k.id) }));
+    return () => show('Chamados', v.callsPage({ filter, called, moves: moves.map(times), events, rooms: rooms.sort(byName), notice }));
   },
   async event(id, edit, notice) {
     if (id === 'novo') return () => show('Novo culto', v.eventForm(v.newEvent(edit)));
@@ -502,23 +508,35 @@ const pages = {
   look(notice) { return () => show('Aparência', v.lookPage({ settings: settings(), notice })); },
   phrases(notice, open) { return () => show('Frases', v.phrasesPage({ notice, open })); },
   async member(email) {
-    const types = typeList(await savedTypes());
-    if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({ types }));
+    if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({}));
     const m = email !== myEmail() && await get('staff', email);
     if (!m) return () => problem('Pessoa não encontrada', 'Ela pode ter saído da equipe. Abra o Gerenciamento de novo.');
-    return () => show('Editar pessoa', v.memberPage({ types, member: { ...m, email } }));
+    return () => show('Editar pessoa', v.memberPage({ member: { ...m, email } }));
   },
-  async type(id) {
-    if (id === 'novo') return () => show('Novo tipo de professor', v.typePage({}));
-    const type = typeList(await savedTypes()).find((x) => x.id === id);
-    return () => (type ? show('Mudar o nome', v.typePage({ type })) : problem('Tipo não encontrado', 'Ele pode ter sido removido.'));
+  async access(notice) {
+    const saved = await savedTypes();
+    return () => show('Liberações', v.accessPage({ saved, notice }));
   },
   async manage(notice) {
-    const [staff, types] = await Promise.all([list('staff'), savedTypes()]);
+    const staff = await list('staff');
     const mail = myEmail();
     const accesses = new Map(await Promise.all(staff.map(async (m) => [m.id, await accessOf(m.id)])));
-    return () => show('Equipe', v.managePage({ me: mail, notice, types: typeList(types),
+    return () => show('Equipe', v.managePage({ me: mail, notice,
       staff: staff.map((m) => ({ ...m, email: m.id, access: accesses.get(m.id), name: m.id === mail ? me.self?.name : m.name })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)) }));
+  },
+  async album(notice) {
+    const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
+    const families = new Map();
+    const peopleOf = (uid) => families.get(uid) || families.set(uid, list('people', fb.where('uid', '==', uid))).get(uid);
+    return () => {
+      show('Fotos', v.albumPage({ notice, rooms: rooms.sort(byName), children: remember(children).sort(byName).map((c) => ({ ...c, ...roomOf(c, rooms) })) }));
+      setupAlbum(root, async (box) => {
+        const draft = document.createElement('template');
+        try { draft.innerHTML = String(v.albumPeople(remember([...await peopleOf(box.dataset.familia)].sort((a, b) => b.is_self - a.is_self || byName(a, b))))); } catch (e) { draft.content.replaceChildren(explain(e)); }
+        setImages(draft.content, image);
+        box.replaceChildren(draft.content);
+      });
+    };
   },
   async photos(notice, size) {
     const max = Math.min(Number(size) || 20, 200);
@@ -527,7 +545,7 @@ const pages = {
     const owners = new Map(changes.map((h) => [h.owner_id, h.kind === 'crianca' ? 'children' : 'people']));
     const now = new Map((await Promise.all([...owners].map(([id, name]) => get(name, id)))).filter(Boolean).map((x) => [x.id, x]));
     remember([...now.values()]);
-    return () => show('Histórico de fotos', v.photosPage({ notice, more: found.length > max && max < 200 && max + 20,
+    return () => show('Fotos trocadas', v.photosPage({ notice, more: found.length > max && max < 200 && max + 20,
       changes: changes.map((h) => ({ ...h, at: ms(h.at), now: now.has(h.owner_id) && withPhoto(now.get(h.owner_id)) })) }));
   },
 };
@@ -562,7 +580,7 @@ async function route(path, notice) {
   if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
   if (!me) {
     const [self, staff, children] = await Promise.all([get('people', user.uid), get('staff', myEmail()), mine('children')]);
-    const types = staff?.role === 'staff' && staff.type ? await savedTypes() : null;
+    const types = staff ? await savedTypes() : null;
     me = { self, role: staff?.role, parent: children.length > 0, can: accessOfRole(staff?.role, staff?.type, types) };
     v.setAccess(me.can);
     push.sync().catch(() => {});
@@ -572,10 +590,11 @@ async function route(path, notice) {
   if (me.self) await checkBell();
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
-    const need = { ler: 'qr', camera: 'qr', chamar: 'call', relatorio: 'report', calendario: 'report', culto: 'report', historico: 'report', dia: 'report' }[b];
-    if (need && !me.can(need)) return () => problem('Sem acesso a esta tela', 'Peça para um administrador liberar em Gerenciar, na aba Equipe.');
+    const need = { ler: 'qr', camera: 'qr', chamar: 'call', relatorio: 'report', calendario: 'report', culto: c === 'novo' || d ? 'events' : 'report', historico: 'report', dia: 'report', entrada: 'manual', saida: 'manual', sala: 'salas', foto: 'fotos',
+      ...Object.fromEntries(['criancas', 'pais', 'salas', 'cadastro', 'chamados', 'fotos', 'frases', 'aparencia', 'ajustes'].map((key) => [key, key])) }[b];
+    if (need && !me.can(need) && (b !== 'criancas' || me.role === 'admin')) return () => problem('Sem acesso a esta tela', 'Peça para um administrador liberar em Gerenciar, na aba Equipe.');
     if (b === 'ler') return pages.scan(c);
-    if (b === 'criancas') return pages.children(notice);
+    if (b === 'criancas' && me.role === 'admin') return pages.children(notice);
     if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
     if (b === 'pais' && me.role === 'admin') return pages.parents();
     if (b === 'cadastro' && me.role === 'admin') return () => show('Cadastro', v.requiredPage({ notice }));
@@ -591,9 +610,9 @@ async function route(path, notice) {
     if (b === 'historico') return pages.history(c, d, notice);
     if (b === 'chamar') return pages.call(c);
     if ((b === 'entrada' || b === 'saida') && me.role === 'admin') return pages.manual(b === 'saida' ? 'retirada' : b, c);
-    if (b === 'tipo' && me.role === 'admin') return pages.type(c);
+    if (b === 'liberacoes' && me.role === 'admin') return pages.access(notice);
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice);
-    if (b === 'fotos' && me.role === 'admin') return pages.photos(notice, c);
+    if (b === 'fotos' && me.role === 'admin') return c === 'trocadas' ? pages.photos(notice, d) : pages.album(notice);
     if (b === 'sala' && me.role === 'admin') return pages.room(c);
     if (b === 'pessoa' && me.role === 'admin') return pages.member(decodeURIComponent(c));
     return pages.staff(notice);
@@ -869,25 +888,26 @@ async function submit(path, f) {
         if (!name) throw new Invalid('Digite o nome.');
         if (email !== f.old && await get('staff', email)) throw new Invalid('Este e-mail já está na equipe.');
         const batch = fb.writeBatch(db);
-        batch.set(ref('staff', email), f.role === 'admin' ? { role: 'admin', name } : { role: 'staff', name, ...(f.type && { type: f.type }) });
+        batch.set(ref('staff', email), f.role === 'admin' ? { role: 'admin', name } : { role: 'staff', name, ...((await savedTypes())?.professor && { type: 'professor' }) });
         if (f.old && f.old !== email) batch.delete(ref('staff', f.old));
         await batch.commit();
       }
       go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'editar' ? 'Dados salvos.' : 'Pessoa adicionada à equipe.');
-    } else if (b === 'tipos') {
-      const saved = await savedTypes();
-      if (d === 'excluir' && (await list('staff')).some((m) => m.type === c)) throw new Invalid('Ainda há pessoas com este tipo. Troque o tipo delas antes.');
-      const renamed = (!c || d === 'nome') && withName(saved, c, f.name, newId());
-      if (renamed?.problem) throw new Invalid(renamed.problem);
-      const types = d === 'excluir' ? withoutType(saved, c) : renamed ? renamed.data : withSkills(saved, c, f);
-      await fb.setDoc(ref('config', 'types'), types);
-      go('/equipe/gerenciar', d === 'excluir' ? 'Tipo removido.' : renamed ? 'Tipo salvo.' : `Acesso de ${types[c].name} salvo.`);
+    } else if (b === 'liberacoes') {
+      const data = readAccess(c, f);
+      const batch = fb.writeBatch(db);
+      batch.set(ref('config', 'types'), data, { merge: true });
+      // As regras do banco leem a liberação pelo tipo de cada pessoa: todo professor passa a usar o mesmo.
+      if (c === 'professor') (await list('staff')).filter((m) => m.role === 'staff' && m.type !== 'professor').forEach((m) => batch.update(ref('staff', m.id), { type: 'professor' }));
+      await batch.commit();
+      if (c === 'admin') { me.can = accessOfRole('admin', '', data); v.setAccess(me.can); }
+      go('/equipe/liberacoes', `Liberações do ${ACCESS[c][0].toLowerCase()} salvas.`);
     } else if (b === 'chamados') {
       await fb.deleteDoc(ref('call_log', c));
       go(location.hash.slice(1), 'Chamado excluído.'); // continua na mesma tela
     } else if (b === 'fotos') {
       await fb.deleteDoc(ref('photos', c));
-      go('/equipe/fotos', 'Foto antiga apagada.');
+      go('/equipe/fotos/trocadas', 'Foto antiga apagada.');
     } else if (b === 'cultos') {
       const id = c || newId();
       if (d === 'excluir') await saveChurch({ events: { [id]: null } });
@@ -917,7 +937,7 @@ async function submit(path, f) {
   }
 }
 
-listen(go, submit, openKid);
+listen(go, submit, openKid, openPhotos);
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !auth.currentUser) return;

@@ -122,19 +122,25 @@ export async function openSheet(load, { image, go, explain }) {
   } catch (e) { body.replaceChildren(explain(e)); }
 }
 
-// `kid` abre a ficha: vale para todo nome de criança que leva ao histórico.
-export function listen(go, submit, kid) {
+// `kid` abre a ficha: vale para todo nome de criança que leva ao histórico. `photos` abre as fotos de uma pessoa.
+export function listen(go, submit, kid, photos) {
   root.addEventListener('click', (e) => {
     const link = e.target.closest('a[href^="/"]');
     if (link) {
       e.preventDefault();
       const [, id] = link.getAttribute('href').match(/^\/equipe\/historico\/([^/]+)$/) || [];
-      if (id) kid(id); else go(link.getAttribute('href'));
+      const [, kind, owner] = link.getAttribute('href').match(/^\/equipe\/foto\/(crianca|pessoa)\/([^/]+)$/) || [];
+      if (id) kid(id); else if (owner) photos(kind, owner); else go(link.getAttribute('href'));
     }
     const idea = e.target.closest('[data-ideia]');
     if (idea) { const field = idea.closest('.phrase').querySelector('textarea'); field.value = idea.textContent; field.focus(); }
   });
-  root.addEventListener('change', (e) => { if (e.target.matches('[data-auto]')) e.target.form.requestSubmit(); });
+  root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-auto]')) e.target.form.requestSubmit();
+    const range = e.target.closest('[data-periodo]');
+    const days = range && [...range.querySelectorAll('input')].map((x) => x.value);
+    if (days?.every(Boolean)) go(`${range.dataset.periodo}/${days.join('~')}`);
+  });
   root.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;

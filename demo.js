@@ -2,13 +2,14 @@
 import { html } from './html.js';
 import * as v from './views.js';
 import { eventList, eventOf, presences, readEvent } from './cultos.js';
-import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupAlbum, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
-import { TYPES, byPeriod, period } from './periodo.js';
+import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
-import { typeList, withName, withSkills, withoutType } from './acessos.js';
+import { ACCESS, accessOfRole, readAccess } from './acessos.js';
+import { setupReport } from './grafico.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
@@ -36,6 +37,7 @@ function show(title, body, extra = {}) {
   const me = db.user && self();
   setTexts(db.settings.texts);
   setOptions(db.settings.options);
+  v.setAccess(accessOfRole('admin', '', db.settings.types));
   render({ settings: settings(), me: me && withPhoto(me), role: 'admin', alerts: db.alerts ? 'ligado' : 'desligado', title, body, banner: db.settings.banner, ...extra,
     image });
 }
@@ -125,10 +127,9 @@ const pages = {
   },
   day(date) { show('Resumo do dia', v.pastPage({ admin: true, day: date, rooms: db.rooms, list: sessionsIn(dayStart(date), dayStart(date) + 864e5, true) })); setupDay(); },
   report(type, back) {
-    const kind = TYPES[type] ? type : 'mes';
-    const offset = Math.min(0, Number(back) || 0);
-    const p = period(kind, Date.now(), offset);
-    show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessionsIn(p.start, p.end) }));
+    const filter = filterOf(type, back);
+    show('Relatório', v.reportPage({ admin: true, filter, rooms: db.rooms, list: sessionsIn(filter.start, filter.end) }));
+    setupReport(root);
   },
   event(key, edit) {
     if (key === 'novo') return show('Novo culto', v.eventForm(v.newEvent(edit)));
@@ -165,21 +166,22 @@ const pages = {
   parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ alerts: new Set(db.alerts ? ['eu'] : []), church: db.settings.church_name, link: location.href, families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
-  member(email) { show('Editar pessoa', v.memberPage({ types: typeList(db.settings.types), member: db.staff.find((m) => m.email === email) })); },
+  member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
   look(message, notice) { show('Aparência', v.lookPage({ settings: settings(), message, notice })); },
   phrases(data) { show('Frases', v.phrasesPage(data)); },
-  calls(back, who, notice) {
-    const offset = Math.min(0, Number(back) || 0);
-    const p = period('mes', Date.now(), offset);
+  calls(type, back, notice) {
+    const filter = filterOf(type, back);
     const parent = `${self().name} (${self().relation.toLowerCase()})`;
-    const called = db.call_log.filter((k) => k.at >= p.start && k.at < p.end).map((k) => { const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, id: k.at, by: k.by || 'eu', child: find(db.children, k.child_id)?.name, parent, last: Boolean(last), seen_at: last?.seen_at, inside: v.isInside(find(db.children, k.child_id)?.inside_at) }; }).filter((k) => k.child).reverse();
-    show('Chamados', v.callsPage({ offset, label: p.label, called, moves: moves(), events: eventList(db.settings.events), who, notice }));
+    const called = db.call_log.filter((k) => k.at >= filter.start && k.at < filter.end && find(db.children, k.child_id)).map((k) => { const c = find(db.children, k.child_id); const last = db.calls.find((x) => x.id === k.child_id && x.at === k.at); return { ...k, id: k.at, child: c.name, room: roomOf(c).room || null, parent, last: Boolean(last), seen_at: last?.seen_at }; });
+    show('Chamados', v.callsPage({ filter, called, moves: moves(), events: eventList(db.settings.events), rooms: db.rooms, notice }));
   },
   manage(notice) {
-    show('Gerenciamento', v.managePage({ me: db.user, notice, types: typeList(db.settings.types), staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
+    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
   },
+  access(notice) { show('Liberações', v.accessPage({ saved: db.settings.types, notice })); },
+  album() { show('Fotos', v.albumPage({ rooms: db.rooms, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c) })), people: db.people.map(withPhoto) })); setupAlbum(root); },
   photos(notice) {
-    show('Histórico de fotos', v.photosPage({ notice, changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
+    show('Fotos trocadas', v.photosPage({ notice, changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
   },
 };
 
@@ -189,7 +191,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'dia' ? pages.day(c) : b === 'chamar' ? pages.call(c) : b === 'entrada' || b === 'saida' ? pages.manual(b === 'saida' ? 'retirada' : b, c) : b === 'tipo' ? show('Tipo de professor', v.typePage({ type: typeList(db.settings.types).find((x) => x.id === c) })) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'dia' ? pages.day(c) : b === 'chamar' ? pages.call(c) : b === 'entrada' || b === 'saida' ? pages.manual(b === 'saida' ? 'retirada' : b, c) : b === 'liberacoes' ? pages.access() : b === 'sala' ? pages.room(c) : b === 'fotos' ? (c === 'trocadas' ? pages.photos() : pages.album()) : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -299,14 +301,11 @@ async function submit(path, f) {
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
     db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);
-    if (email && c !== 'excluir') db.staff.push({ email, name: properName(cleanText(f.name)), role: f.role, type: f.role === 'admin' ? '' : f.type });
+    if (email && c !== 'excluir') db.staff.push({ email, name: properName(cleanText(f.name)), role: f.role });
     save(); return pages.manage('Equipe atualizada.');
-  } else if (b === 'tipos') {
-    if (d === 'excluir' && db.staff.some((m) => m.type === c)) return pages.manage('Ainda há pessoas com este tipo. Troque o tipo delas antes.');
-    const renamed = (!c || d === 'nome') && withName(db.settings.types, c, f.name, id());
-    if (renamed?.problem) return pages.manage(renamed.problem);
-    db.settings.types = d === 'excluir' ? withoutType(db.settings.types, c) : renamed ? renamed.data : withSkills(db.settings.types, c, f);
-    save(); return pages.manage('Tipos salvos.');
+  } else if (b === 'liberacoes') {
+    db.settings.types = { ...db.settings.types, ...readAccess(c, f) };
+    save(); return pages.access(`Liberações do ${ACCESS[c][0].toLowerCase()} salvas.`);
   } else if (b === 'chamados') {
     db.call_log = db.call_log.filter((k) => String(k.at) !== c); save();
     const [, , page, key, extra] = location.hash.slice(1).split('/');
@@ -353,6 +352,6 @@ listen(go, submit, (key) => openSheet(() => {
   const c = find(db.children, key);
   const mine = (list) => list.filter((k) => k.child_id === key).map((k) => ({ ...k, child: c.name })).sort((a, b) => b.at - a.at);
   return v.kidCard({ child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(key), inside: v.isInside(c.inside_at) }, moves: mine(db.pickups), called: mine(db.call_log), events: eventList(db.settings.events), parents: db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ') });
-}, { image, go, explain: (e) => String(e) }));
+}, { image, go, explain: (e) => String(e) }), (kind, key) => openSheet(() => v.photoCard({ kind, row: withPhoto(find(kind === 'crianca' ? db.children : db.people, key)), old: db.photos.filter((h) => h.owner_id === key).sort((a, b) => b.at - a.at) }), { image, go, explain: (e) => String(e) }));
 document.getElementById('limpar').addEventListener('click', () => { db = empty(); save(); pages.home(); });
 pages.home();
