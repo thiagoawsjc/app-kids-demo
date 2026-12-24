@@ -1,9 +1,9 @@
 import { html, raw } from './html.js';
 import { calendarSection } from './calendario.js';
-import { TYPES } from './periodo.js';
+import { TYPES, period } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
-import { LOCKED, THEMES, options, partHours, required } from './opcoes.js';
+import { THEMES, options, partHours, partOf, required } from './opcoes.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
@@ -54,6 +54,7 @@ const ICONS = {
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
   look: '<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18c1.600 0 2.500-1.300 2.500-3 0-5-3.800-9-8.500-9z"/><path d="M8 11.500h.01M11 7.800h.01M15.500 9h.01"/>',
+  family: '<circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="12" cy="14.500" r="2.200"/><path d="M2 19c0-4 2-6 5-6M22 19c0-4-2-6-5-6M8 21.500c0-2.500 1.500-3.800 4-3.800s4 1.300 4 3.800"/>',
   form: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.500 9l1.200 1.200L12 8M14.500 9.500h1.500M8.500 15l1.200 1.200L12 14M14.500 15.500h1.500"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
 };
@@ -65,11 +66,11 @@ const kidPic = (c, icon_ = c.room_icon) => html`<span class="kid">${pic('crianca
 const error = (text) => text && html`<p class="msg err" role="alert">${text}</p>`;
 const logo = (s) => html`<a class="logo" href="/">${s.has_logo ? html`<img src="/marca/logo?v=${s.version}" alt="${s.church_name}">` : s.church_name}</a>`;
 
-export function layout({ settings: s, user, title, body, login, bare, role, scripts = [] }) {
+export function layout({ settings: s, user, title, body, login, bare, role, alerts, scripts = [] }) {
   return `<!doctype html>${html`<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} | ${s.church_name}</title><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/marca/fundo.css?v=${s.version}">
 ${scripts.map((src) => html`<script src="${src}" defer></script>`)}</head><body class="${login ? 'login' : ''}">
-${!bare && html`<header class="banner"><div class="top">${logo(s)}<div class="side">${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}<span>Oi, ${user.self.name.split(' ')[0]}${badge(role)}</span></a>`}<div class="letra" role="group" aria-label="Tamanho da letra"><button type="button" data-letra="-1" aria-label="Diminuir a letra"><span>A−</span></button><button type="button" data-letra="1" aria-label="Aumentar a letra"><span>A+</span></button></div></div></div></header>`}
+${!bare && html`<header class="banner"><div class="top">${logo(s)}<div class="side">${user?.self && html`<a class="me" href="/meus-dados">${pic('pessoa', user.self, 'pic s')}<span>Oi, ${user.self.name.split(' ')[0]}${badge(role)}</span></a>`}<div class="tools-top">${user?.self && bell(alerts)}<div class="letra" role="group" aria-label="Tamanho da letra"><button type="button" data-letra="-1" aria-label="Diminuir a letra"><span>A−</span></button><button type="button" data-letra="1" aria-label="Aumentar a letra"><span>A+</span></button></div></div></div></div></header>`}
 ${body}</body></html>`}`;
 }
 
@@ -103,7 +104,7 @@ export const personPage = ({ person: p = {}, self, message, action, id }) => htm
 <label>${t('campo_nome')}<input name="name" value="${p.name}" maxlength="120" required></label>
 <label>${t('pessoa_parentesco')}<select name="relation" required><option value="">Escolha</option>${[...new Set([...options().relations, p.relation].filter(Boolean))].map((r) => html`<option ${p.relation === r ? html`selected` : ''}>${r}</option>`)}</select></label>
 <div class="two"><label>${t('pessoa_whatsapp')}${free('whatsapp')}<input name="whatsapp" type="tel" value="${p.whatsapp}" placeholder="(11) 91234-5678" ${must('whatsapp')}></label>
-<label>CPF${free('person_cpf')}<input name="cpf" inputmode="numeric" value="${p.cpf}" placeholder="000.000.000-00" ${must('person_cpf')}></label></div>
+<label>CPF<input name="cpf" inputmode="numeric" value="${p.cpf}" placeholder="000.000.000-00" required></label></div>
 ${photoField(p, t('foto_pessoa'), 'person_photo')}
 ${!self && html`<label class="check"><input type="checkbox" name="can_pickup" value="1" ${p.can_pickup === false ? '' : html`checked`}><span>${t('pessoa_retira')}</span></label>`}
 <button>Salvar</button></form>
@@ -127,7 +128,6 @@ const pushCard = (state) => ({
   desligado: html`<form method="post" action="/avisos" class="card"><p><strong>${t('avisos_titulo')}</strong><br><span class="soft">${t('avisos_texto')}</span></p><button>${t('avisos_botao')}</button></form>`,
   bloqueado: html`<p class="msg warn">${t('avisos_bloqueado')}</p>`,
   instalar: html`<p class="msg warn">${t('avisos_iphone')}</p>`,
-  ligado: html`<p class="soft">${t('avisos_ligado')}</p>`,
 })[state];
 export const homePage = ({ user, children, people, whatsappEnabled, isStaff, notice, push }) => {
   const pickers = people.filter((p) => p.can_pickup && p.has_photo);
@@ -139,7 +139,7 @@ ${children.map((c) => html`<section class="card"><div class="row">${kidPic(c)}<d
 ${!c.has_photo ? html`<p class="msg warn">${t('inicio_sem_foto')}</p>` : html`<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
 ${c.inside ? html`<label>${t('inicio_quem')}<select name="person">${pickers.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}</select></label><button>${t('inicio_qr_retirada')}</button>` : html`<input type="hidden" name="person" value="${user.self.id}"><button>${t('inicio_qr_entrada')}</button>`}</form>`}</section>`)}
 ${!children.length && html`<a class="btn" href="/filhos/novo">${t('inicio_cadastrar')}</a>`}
-${children.length > 0 && pushCard(push)}
+${pushCard(push)}
 <div class="row"><h2 class="grow">${t('inicio_responsaveis')}</h2>${iconLink('plus', 'Adicionar responsável', '/responsaveis/novo', 'fill')}</div>
 ${options().relations.includes('Mãe') && !people.some((p) => p.relation === 'Mãe') && html`<a class="msg warn" href="/responsaveis/novo/mae">${t('inicio_falta_mae')}</a>`}
 <ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div>${iconLink('pencil', `Editar ${p.name}`, p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`)}</li>`)}</ul></main>`;
@@ -159,7 +159,7 @@ const staffNav = (admin, here) => html`<nav class="menu">${[
 ].map(([key, href, label]) => html`<a href="${href}" class="${key}" ${(here === key || (key === 'kids' && here === 'manage')) ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
 const manageTop = (admin, here, notice, message, title = 'Crianças') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="menu three">${[
-  ['criancas', 'Crianças', 'kids'], ['salas', 'Salas', 'door'], ['cadastro', 'Cadastro', 'form'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
+  ['criancas', 'Crianças', 'kids'], ['pais', 'Pais', 'family'], ['salas', 'Salas', 'door'], ['cadastro', 'Cadastro', 'form'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
 ].map(([key, label, symbol]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[symbol])}<span>${label}</span></a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
@@ -172,6 +172,10 @@ const calls = (n) => (n === 1 ? '1 chamado' : `${n} chamados`);
 const calledBadge = (s) => s?.calls > 0 && html`<p><span class="badge called">Pais chamados ${times(s.calls)}${s.visits > 0 && ` (${Math.round((100 * s.first) / s.visits)}% das presenças)`}</span></p>`;
 const searchBox = html`<div class="search"><label>Buscar criança<input id="busca" type="search" placeholder="Nome da criança ou dos pais" autocomplete="off"></label><p id="achados" class="soft" role="status" hidden></p></div>`;
 const parentsLine = html`<p class="soft parents" hidden></p>`;
+// Sininho do topo: verde com os avisos ligados neste aparelho; amarelo piscando quando falta ativar.
+const bell = (state) => (state === 'ligado' ? html`<span class="bell on" role="img" aria-label="${t('avisos_ligado')}" title="${t('avisos_ligado')}">${icon(ICONS.bell)}</span>`
+  : state === 'desligado' ? html`<form method="post" action="/avisos"><button class="bell off" aria-label="${t('avisos_botao')}" title="${t('avisos_botao')}">${icon(ICONS.bell)}</button></form>`
+    : state && html`<a class="bell off" href="/" aria-label="${t('avisos_botao')}" title="${t('avisos_botao')}">${icon(ICONS.bell)}</a>`);
 // Etiqueta do chamado: amarela para chamar, vermelha sem resposta, verde quando o responsável respondeu. Só abre a tela de chamar com a criança no Kids.
 function callTag(call, child, inside) {
   const [kind, text] = !call ? ['call', 'Chamar'] : call.seen_at ? ['yes', 'Respondeu'] : ['wait', 'Sem resposta'];
@@ -225,7 +229,7 @@ export const resultPage = ({ pass: p, problem }) => problem
   : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? t('ler_entrada') : t('ler_retirada')}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 <div class="facts"><div>Sala<strong class="named">${roomIcon(p.room_icon)}${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${calledBadge(p.stats)}${foodNote(p.food)}
 ${recent('crianca', p.child_id, p.child, p.child_photo, p.child_old)}
-<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">${p.cpf_mask || p.cpf ? `CPF ${p.cpf_mask || maskCpf(p.cpf)}` : 'Sem CPF no cadastro'}</span></div></div>
+<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
 ${recent('pessoa', p.person_id, p.person, p.person_photo, p.person_old)}
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? t('ler_botao_entrada') : t('ler_botao_retirada')}</button></form><a href="/equipe">Cancelar</a></main>`;
 
@@ -242,6 +246,14 @@ ${children.map((c) => html`<section class="card" data-child="${c.id}" data-name=
 <form method="post" action="/equipe/criancas/${c.id}/sala"><label>Sala<select name="room" data-auto><option value="">${!c.room_id && c.room ? `${c.room}, pela idade` : 'Pela idade'}</option>${rooms.map((r) => html`<option value="${r.id}" ${r.id === c.room_id ? html`selected` : ''}>${r.name}</option>`)}</select></label></form></section>`)}
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
+// Uma família por cartão: quem fez o cadastro, os outros responsáveis e, abaixo, os filhos.
+export const parentsPage = ({ families }) => html`<main>${manageTop(true, 'pais')}
+<h2>Pais cadastrados: ${families.length}</h2>${families.length > 0 && html`<label>Buscar<input type="search" id="busca-pais" placeholder="Nome dos pais ou da criança" autocomplete="off"></label><p class="soft" id="achados-pais" role="status" hidden></p>`}
+${families.map(({ people, children }) => html`<section class="card" data-familia="${[...people, ...children].map((x) => x.name).join(' ')}">
+${people.map((p) => html`<div class="row">${pic('pessoa', p, p.is_self ? 'pic' : 'pic s')}<div class="grow">${p.is_self ? html`<h3>${p.name}</h3>` : html`<strong>${p.name}</strong>`}<p class="soft">${p.relation}${p.whatsapp && `, ${formatWhatsapp(p.whatsapp)}`}</p></div></div>`)}
+<div class="kids"><strong>${children.length ? children.length === 1 ? '1 filho cadastrado' : `${children.length} filhos cadastrados` : 'Nenhum filho cadastrado'}</strong>${children.map((c) => html`<a class="row" href="/equipe/historico/${c.id}">${kidPic(c)}<span class="grow"><strong>${c.name}</strong><br><span class="soft">${ageText(c.birth)}, ${c.room || 'sala a definir'}</span></span></a>`)}</div></section>`)}
+${!families.length && html`<p class="soft">Nenhum responsável cadastrado ainda.</p>`}</main>`;
+
 const area = (name, value, rows, extra = '') => html`<textarea name="${name}" rows="${rows}" ${extra}>${value}</textarea>`;
 export const settingsPage = ({ settings: s, message, notice }) => {
   const o = options();
@@ -254,12 +266,12 @@ export const settingsPage = ({ settings: s, message, notice }) => {
 };
 
 const FIELDS = [
-  ['Responsáveis', 'Nome e parentesco são sempre obrigatórios.', [['whatsapp', 'WhatsApp', 'Sem ele, não dá para chamar pelo WhatsApp.'], ['person_cpf', 'CPF'], ['person_photo', 'Foto do rosto', 'É ela que a equipe confere na retirada.']]],
+  ['Responsáveis', 'Nome, parentesco e CPF são sempre obrigatórios.', [['whatsapp', 'WhatsApp', 'Sem ele, não dá para chamar pelo WhatsApp.'], ['person_photo', 'Foto do rosto', 'É ela que a equipe confere na retirada.']]],
   ['Crianças', 'Nome e nascimento são sempre obrigatórios.', [['child_cpf', 'CPF'], ['rg', 'RG'], ['food', 'Restrição alimentar'], ['child_photo', 'Foto da criança']]],
 ];
 export const requiredPage = ({ notice }) => html`<main>${manageTop(true, 'cadastro', notice)}
 <h2>Campos obrigatórios</h2><p class="soft">Marcado é obrigatório. Desmarcado, a família pode deixar em branco.</p>
-<form method="post" action="/equipe/cadastro">${FIELDS.map(([title, always, fields]) => html`<fieldset><legend>${title}</legend><p class="soft">${always}</p>${fields.map(([key, label, tip]) => html`<label class="check"><input type="checkbox" name="${key}" value="1" ${required(key) && html`checked`} ${LOCKED.includes(key) && html`disabled`}><span>${label}${LOCKED.includes(key) ? html`<small>Ainda não dá para desmarcar.</small>` : tip && html`<small>${tip}</small>`}</span></label>`)}</fieldset>`)}
+<form method="post" action="/equipe/cadastro">${FIELDS.map(([title, always, fields]) => html`<fieldset><legend>${title}</legend><p class="soft">${always}</p>${fields.map(([key, label, tip]) => html`<label class="check"><input type="checkbox" name="${key}" value="1" ${required(key) && html`checked`}><span>${label}${tip && html`<small>${tip}</small>`}</span></label>`)}</fieldset>`)}
 <label class="check"><input type="checkbox" name="ask_rg" value="1" ${options().rg && html`checked`}><span>Mostrar o campo RG<small>Se estiver obrigatório, ele sempre aparece.</small></span></label><button>Salvar</button></form></main>`;
 export const partPage = ({ index, message, draft }) => {
   const p = draft || options().parts[index];
@@ -290,16 +302,26 @@ ${PHRASES.map(([id, name, items]) => html`<details class="card" ${id === open ? 
 
 // Todos os chamados do mês, do mais novo para o mais antigo. `who` mostra só os de uma pessoa da equipe.
 const dayName = (at) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(at));
+const partAt = (at) => { const [h, m] = time(at).split(':').map(Number); return partOf(h * 60 + m); };
+// Resposta rápida: já houve chamado hoje, e em qual período?
+function todayCalls(called) {
+  const list = called.filter((k) => k.at >= period('dia', Date.now()).start);
+  const now = partAt(Date.now());
+  return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${list.length}</strong></div>
+<ul class="rooms">${options().parts.map((p, i) => { const n = list.filter((k) => partAt(k.at) === i).length; return html`<li><span><strong>${p.name}</strong>${i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(i)}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`; })}</ul></section>`;
+}
 export function callsPage({ offset, label, called, who }) {
   const people = new Map();
   for (const k of called) people.set(k.by, { name: people.get(k.by)?.name || k.by_name, n: (people.get(k.by)?.n || 0) + 1 });
   const shown = called.filter((k) => !who || k.by === who);
   const days = Map.groupBy ? Map.groupBy(shown, (k) => dayName(k.at)) : shown.reduce((m, k) => m.set(dayName(k.at), [...(m.get(dayName(k.at)) || []), k]), new Map());
   const link = (id) => `/equipe/chamados/${offset}${id ? `/${id}` : ''}`;
+  const today = dayName(Date.now());
   return html`<main>${manageTop(true, 'chamados')}
+${offset === 0 && todayCalls(called)}
 <div class="row">${iconLink('back', 'Anterior', `/equipe/chamados/${offset - 1}`)}<h2 class="grow center">${label}</h2>${offset < 0 ? iconLink('next', 'Próximo', `/equipe/chamados/${offset + 1}`) : html`<span class="sym"></span>`}</div>
 ${called.length > 0 && html`<details class="card"><summary><h2>Quem chamou</h2><span class="soft">${who ? `${people.get(who)?.name || 'Ninguém'}: ${shown.length}` : `Todos: ${called.length}`}</span></summary><nav class="tabs"><a href="${link()}" ${who ? '' : html`aria-current="page"`}>Todos: ${called.length}</a>${[...people].sort((a, b) => b[1].n - a[1].n).map(([id, p]) => html`<a href="${link(id)}" ${who === id ? html`aria-current="page"` : ''}>${p.name}: ${p.n}</a>`)}</nav></details>`}
-${[...days].map(([name, list]) => html`<section class="stack"><h3>${name[0].toUpperCase() + name.slice(1)}</h3><ul>${list.map((k) => html`<li class="card call-item"><div class="row"><strong class="when">${time(k.at)}</strong><span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
+${[...days].map(([name, list]) => html`<section class="stack"><h3>${name === today ? `Hoje, ${name}` : name[0].toUpperCase() + name.slice(1)}</h3><ul>${list.map((k) => html`<li class="card call-item"><div class="row"><strong class="when">${time(k.at)}</strong><span class="grow"></span>${k.last && callTag(k, { id: k.child_id, name: k.child }, k.inside)}</div><h3><a href="/equipe/historico/${k.child_id}">${k.child}</a></h3>
 <p>${k.reason}</p><p class="soft">Quem chamou: <strong>${k.by_name}</strong>${k.parent && html`<br>Quem foi chamado: <strong>${k.parent}</strong>`}</p>
 ${k.seen_at ? html`<p class="in">Respondeu às ${time(k.seen_at)}</p>` : !k.last && html`<p class="soft">Chamado de novo depois</p>`}</li>`)}</ul></section>`)}
 ${!shown.length && html`<p class="soft">Nenhum chamado neste mês.</p>`}</main>`;

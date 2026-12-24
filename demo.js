@@ -1,7 +1,7 @@
 // Versão de demonstração: as mesmas telas do app, com os dados guardados só neste navegador.
 import { html } from './html.js';
 import * as v from './views.js';
-import { setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
@@ -29,7 +29,7 @@ function show(title, body, extra = {}) {
   const me = db.user && self();
   setTexts(db.settings.texts);
   setOptions(db.settings.options);
-  render({ settings: settings(), me: me && withPhoto(me), role: 'admin', title, body, banner: db.settings.banner, ...extra,
+  render({ settings: settings(), me: me && withPhoto(me), role: 'admin', alerts: db.alerts ? 'ligado' : 'desligado', title, body, banner: db.settings.banner, ...extra,
     image: (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'historico' ? db.photos : kind === 'crianca' ? db.children : db.people, key).photo) });
 }
 const note = (text) => html`<p class="msg">${text}</p>`;
@@ -120,6 +120,7 @@ const pages = {
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
   rooms() { show('Salas', v.roomsPage({ children: db.children.map(roomOf), rooms: db.rooms })); },
+  parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ families: byFamily(db.people.map(mine), db.children.map((c) => ({ ...mine(c), ...roomOf(c) }))) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
@@ -146,7 +147,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -162,7 +163,7 @@ async function savePerson(f, key) {
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
     else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if ((p.cpf || required('person_cpf')) && !validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
     if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
     keepPhoto('pessoa', old, p);
     if (old) Object.assign(old, p, old.whatsapp !== p.whatsapp && { whatsapp_verified_at: null });
@@ -207,6 +208,7 @@ async function submit(path, f) {
   const [, a, b, c, d] = path.split('/');
   if (a === 'exemplo') return example();
   if (path === '/entrar') { const email = cleanEmail(f.email); return email ? ask('/entrar/codigo', email) : showLogin('Confira o e-mail digitado.', f.email); }
+  if (path === '/avisos') { db.alerts = true; save(); return pages.home(); }
   if (path === '/whatsapp') return ask('/whatsapp/codigo', v.fields.whatsapp(self().whatsapp));
   if (b === 'codigo') {
     if (!login || digits(f.code) !== login.code) return showCode('Código errado ou vencido.');

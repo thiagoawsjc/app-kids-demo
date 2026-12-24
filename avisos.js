@@ -22,28 +22,35 @@ export function setupPush(server, { save, remove, called }) {
     const registration = await navigator.serviceWorker.ready;
     await store(await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(publica) }));
   }
+  // Garante que o aparelho está ligado e no nome de quem entrou agora. Sair da conta desliga; quem já deu a permissão não precisa pedir de novo.
+  async function check() {
+    if (!supported || Notification.permission !== 'granted') return;
+    const sub = await current();
+    if (!sub) { await subscribe(); return; }
+    try { await store(sub); } catch (e) {
+      if (e.code !== 'permission-denied') return;
+      await sub.unsubscribe(); // era de outra conta neste aparelho: pede um endereço novo
+      await subscribe();
+    }
+  }
+  let checking;
+  const sync = () => (checking ||= check().finally(() => { checking = null; }));
   return {
+    // Com a permissão já dada, liga de novo sozinho e não pergunta outra vez.
     // 'ligado', 'desligado', 'bloqueado', 'instalar' (iPhone fora da tela de início) ou null (não funciona aqui)
     async state() {
       if (!supported) return ios ? 'instalar' : null;
       if (Notification.permission === 'denied') return 'bloqueado';
-      return Notification.permission === 'granted' && await current() ? 'ligado' : 'desligado';
+      if (Notification.permission !== 'granted') return 'desligado';
+      if (!await current()) await Promise.race([sync().catch(() => {}), new Promise((done) => { setTimeout(done, 4000); })]);
+      return await current() ? 'ligado' : 'desligado';
     },
     async enable() {
       if (await Notification.requestPermission() !== 'granted') return false;
       await subscribe();
       return true;
     },
-    // Garante que o aparelho está no nome de quem entrou agora.
-    async sync() {
-      const sub = await current();
-      if (!sub || Notification.permission !== 'granted') return;
-      try { await store(sub); } catch (e) {
-        if (e.code !== 'permission-denied') return;
-        await sub.unsubscribe(); // era de outra conta neste aparelho: pede um endereço novo
-        await subscribe();
-      }
-    },
+    sync,
     async stop() {
       const sub = await current();
       if (!sub) return;

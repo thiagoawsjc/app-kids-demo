@@ -177,9 +177,7 @@ let n = 0;
   await no(fb.deleteDoc(staff.d('pickups', id)));
   await no(fb.getDocs(bia.c('pickups')));
 });
-test('foto é obrigatória e a troca sempre deixa histórico, que só o administrador vê e apaga', async () => {
-  await no(fb.setDoc(ana.d('people', 'semfoto'), person(ana.uid, { is_self: false, photo: null })));
-  await no(fb.setDoc(ana.d('children', 'semfoto'), child(ana.uid, { photo: null })));
+test('a troca de foto sempre deixa histórico, que só o administrador vê e apaga', async () => {
   await fb.setDoc(ana.d('children', 'lia'), child(ana.uid, { name: 'Lia Lima' }));
   await fb.setDoc(ana.d('people', 'tia'), person(ana.uid, { is_self: false, name: 'Eva Lima' }));
   for (const [kind, col, id, name] of [['crianca', 'children', 'lia', 'Lia Lima'], ['pessoa', 'people', 'tia', 'Eva Lima']]) {
@@ -268,4 +266,15 @@ test('acessos: cada um registra os próprios, e só o administrador vê', async 
   await no(fb.deleteDoc(staff.d('staff', 'equipe@x.com', 'accesses', 'a1')));
   await no(fb.getDocs(staff.c('staff/equipe@x.com/accesses')));
   assert.equal((await fb.getCount(admin.c('staff/equipe@x.com/accesses'))).data().count, 1);
+});
+test('WhatsApp, fotos e CPF da criança podem ficar em branco; o CPF do responsável não', async () => {
+  const save = (kind, id, data, secret) => { const b = fb.writeBatch(ana.db); b.set(ana.d(kind, id), data); b.set(ana.d(kind, id, 'private', 'dados'), secret); return b.commit(); };
+  await save('people', 'primo', person(ana.uid, { is_self: false, whatsapp: '', photo: null }), { cpf: '11144477735' });
+  await save('children', 'nina', child(ana.uid, { photo: null }), { cpf: '', rg: '' });
+  await no(save('people', 'prima', person(ana.uid, { is_self: false }), { cpf: '' }));
+  await no(save('people', 'prima', person(ana.uid, { is_self: false, cpf_mask: '' }), { cpf: '11144477735' }));
+  await no(save('people', 'prima', person(ana.uid, { is_self: false, whatsapp: '119' }), { cpf: '11144477735' }));
+  await no(save('children', 'otto', child(ana.uid, { photo: 'x' }), { cpf: '', rg: '' }));
+  await no(save('children', 'otto', child(ana.uid), { cpf: '123', rg: '' }));
+  await fb.deleteDoc(ana.d('people', 'primo')); await fb.deleteDoc(ana.d('children', 'nina'));
 });

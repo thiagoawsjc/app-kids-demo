@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX, PHRASES, isChanged, readTexts, setTexts, t, wordsOf } from '../textos.js';
 import { THEMES, options, partHours, partOf, readOptions, readPart, readRequired, required, setOptions, withoutPart } from '../opcoes.js';
+import { byFamily } from '../buscar.js';
 import { realFood } from '../validate.js';
 
 test('frase mudada vale no app, e vazia volta à original', () => {
@@ -55,8 +56,12 @@ test('períodos: incluir em ordem, editar e remover', () => {
 });
 test('campos obrigatórios: o que não foi escolhido segue o padrão', () => {
   setOptions({ required: { food: true } });
-  assert.deepEqual(['food', 'rg', 'child_cpf'].map(required), [true, false, true]);
-  assert.deepEqual([readRequired({}).rg, readRequired({ rg: '1' }).rg, readRequired({}).required.person_cpf], [false, true, true]);
+  assert.deepEqual(['food', 'rg', 'child_cpf', 'whatsapp'].map(required), [true, false, false, true]);
+  assert.deepEqual([readRequired({}).rg, readRequired({ rg: '1' }).rg, readRequired({}).required.whatsapp], [false, true, false]);
   setOptions({});
   assert.deepEqual(['Não tem', 'nenhuma.', 'Não pode leite', 'Nozes'].map((x) => Boolean(realFood(x))), [false, false, true, true]);
+});
+test('famílias: quem fez o cadastro primeiro, com os filhos da mesma conta', () => {
+  const families = byFamily([{ uid: 'b', is_self: true, name: 'Zeca' }, { uid: 'a', is_self: false, name: 'Ana' }, { uid: 'a', is_self: true, name: 'Bia' }], [{ uid: 'a', name: 'Téo' }, { uid: 'a', name: 'Lia' }]);
+  assert.deepEqual(families.map((f) => [f.people.map((p) => p.name), f.children.map((c) => c.name)]), [[['Bia', 'Ana'], ['Lia', 'Téo']], [['Zeca'], []]]);
 });

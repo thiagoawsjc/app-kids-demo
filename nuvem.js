@@ -7,7 +7,7 @@ import * as n from './views-nuvem.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
-import { setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
 import { Invalid, listen, photo, qrImage, render, root, setImages } from './tela.js';
@@ -61,7 +61,7 @@ const image = (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' 
 function show(title, body, extra = {}) {
   const self = me?.self && withPhoto(me.self);
   if (self) photos[self.id] = self.photo;
-  render({ settings: settings(), me: self, role: me?.role, title, body, banner: brand.banner, image, ...extra });
+  render({ settings: settings(), me: self, role: me?.role, alerts: me?.alerts, title, body, banner: brand.banner, image, ...extra });
 }
 const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
 const enter = (page, title, data = {}) => show(title, page({ google: config.google, canSave: 'PasswordCredential' in window, ...data }), { login: true });
@@ -241,14 +241,17 @@ const push = setupPush(config.aviso, {
   remove: (id) => fb.deleteDoc(ref('devices', id)),
   called: () => { kidsInside = true; checkCalls(); },
 });
+// O sininho do topo é para quem tem filhos aqui: famílias e, da equipe, só quem cadastrou criança.
+async function checkBell() { me.alerts = !me.role || me.parent ? await push.state() : null; }
 let sent = {}; // último chamado feito neste aparelho: criança e quantos celulares receberam
 
 const pages = {
   async home(notice) {
-    const [children, people, rooms, alerts] = await Promise.all([mine('children'), mine('people'), list('rooms'), push.state()]);
+    const [children, people, rooms] = await Promise.all([mine('children'), mine('people'), list('rooms')]);
+    if (me.parent !== children.length > 0) { me.parent = children.length > 0; await checkBell(); }
     kidsInside = children.some((c) => presence(c).inside);
     if (kidsInside) checkCalls();
-    return () => show('Início', v.homePage({ user: { self: me.self }, notice, push: alerts, isStaff: Boolean(me.role),
+    return () => show('Início', v.homePage({ user: { self: me.self }, notice, push: me.alerts, isStaff: Boolean(me.role),
       children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), ...roomOf(c, rooms) })),
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
@@ -360,6 +363,10 @@ const pages = {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
     return () => show('Salas', v.roomsPage({ notice, children: children.map((c) => roomOf(c, rooms)), rooms: rooms.sort(byName) }));
   },
+  async parents() {
+    const [people, children, rooms] = await Promise.all([list('people'), list('children'), list('rooms')]);
+    return () => { show('Pais', v.parentsPage({ families: byFamily(remember(people), remember(children).map((c) => ({ ...c, ...roomOf(c, rooms) }))) })); setupFamilies(root); };
+  },
   async children(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
     const stats = await allStats(children.map((c) => c.id));
@@ -424,17 +431,19 @@ async function route(path, notice) {
   }
   if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
   if (!me) {
-    const [self, staff] = await Promise.all([get('people', user.uid), get('staff', myEmail())]);
-    me = { self, role: staff?.role };
+    const [self, staff, children] = await Promise.all([get('people', user.uid), get('staff', myEmail()), mine('children')]);
+    me = { self, role: staff?.role, parent: children.length > 0 };
     push.sync().catch(() => {});
   }
   if (expired()) { await endDay(); return () => {}; }
   noteAccess();
+  if (me.self) await checkBell();
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
     if (b === 'ler') return pages.scan(c);
     if (b === 'criancas') return pages.children(notice);
     if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
+    if (b === 'pais' && me.role === 'admin') return pages.parents();
     if (b === 'cadastro' && me.role === 'admin') return () => show('Cadastro', v.requiredPage({ notice }));
     if (b === 'periodo' && me.role === 'admin') return () => show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) }));
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
@@ -500,9 +509,9 @@ async function savePerson(f, key) {
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
     if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
     else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if ((cpf || required('person_cpf')) && !validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
     if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
-    p.cpf_mask = cpf && maskCpf(cpf);
+    p.cpf_mask = maskCpf(cpf);
     const id = self ? uid : old ? key : newId();
     const batch = fb.writeBatch(db);
     keepPhoto(batch, 'pessoa', id, old, p);

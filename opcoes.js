@@ -15,10 +15,8 @@ const DEFAULTS = {
   relations: ['Mãe', 'Pai', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Responsável legal', 'Outro'],
   parts: [{ name: 'Manhã', from: '00:00' }, { name: 'Tarde', from: '12:00' }, { name: 'Noite', from: '17:00' }],
   rg: true,
-  required: { whatsapp: true, person_cpf: true, person_photo: true, child_cpf: true, rg: false, food: false, child_photo: true },
+  required: { whatsapp: true, person_photo: true, child_cpf: false, rg: false, food: false, child_photo: true },
 };
-// Campos que a regra do banco ainda exige: aparecem marcados e travados em Cadastro.
-export const LOCKED = ['whatsapp', 'person_cpf', 'person_photo', 'child_cpf', 'child_photo'];
 let chosen = DEFAULTS;
 export const setOptions = (saved) => {
   chosen = { ...DEFAULTS, ...saved, required: { ...DEFAULTS.required, ...saved?.required } };
@@ -50,7 +48,7 @@ export function readPart(f, i) {
 export const withoutPart = (i) => (chosen.parts.length > 1 ? { data: { parts: chosen.parts.filter((p, n) => n !== i) } } : { problem: 'Deixe pelo menos um período.' });
 // Lê a tela Cadastro: o que é obrigatório e se o RG é pedido.
 export function readRequired(f) {
-  const marked = Object.fromEntries(Object.keys(DEFAULTS.required).map((key) => [key, LOCKED.includes(key) || f[key] === '1']));
+  const marked = Object.fromEntries(Object.keys(DEFAULTS.required).map((key) => [key, f[key] === '1']));
   return { required: marked, rg: marked.rg || f.ask_rg === '1' };
 }
 

@@ -29,3 +29,25 @@ export function setupSearch(box, lookup) {
     info.textContent = `${found.size === 0 ? 'Nenhuma criança encontrada.' : found.size === 1 ? '1 criança encontrada.' : `${found.size} crianças encontradas.`}${offline ? ' Sem conexão: busquei só pelo nome da criança.' : ''}`;
   };
 }
+
+// Junta responsáveis e filhos da mesma conta. Quem fez o cadastro vem primeiro; as famílias ficam em ordem alfabética.
+export function byFamily(people, children) {
+  const families = new Map();
+  const of = (uid) => families.get(uid) || families.set(uid, { people: [], children: [] }).get(uid);
+  people.forEach((p) => of(p.uid).people.push(p));
+  children.forEach((c) => of(c.uid).children.push(c));
+  const name = (f) => (f.people[0] || f.children[0]).name;
+  const az = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+  for (const f of families.values()) { f.people.sort((a, b) => Boolean(b.is_self) - Boolean(a.is_self) || az(a, b)); f.children.sort(az); }
+  return [...families.values()].sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'));
+}
+export function setupFamilies(box) {
+  const info = box.querySelector('#achados-pais');
+  box.querySelector('#busca-pais')?.addEventListener('input', (e) => {
+    const words = plain(e.target.value).split(/\s+/).filter(Boolean);
+    let found = 0;
+    for (const card of box.querySelectorAll('[data-familia]')) { card.hidden = !words.every((w) => plain(card.dataset.familia).includes(w)); if (!card.hidden) found += 1; }
+    info.hidden = !words.length;
+    info.textContent = found === 0 ? 'Nenhuma família encontrada.' : found === 1 ? '1 família encontrada.' : `${found} famílias encontradas.`;
+  });
+}
