@@ -37,6 +37,33 @@ root.addEventListener('click', (e) => {
   if (big) [small.src, big.src, small.alt, big.alt] = [big.src, small.src, big.alt, small.alt];
 });
 
+// Quem trouxe ou levou a criança não tem cadastro: abre os campos de nome e parentesco.
+document.addEventListener('change', (e) => { if (e.target.matches?.('[name=person]')) { const other = e.target.form?.querySelector('[data-outra]'); if (other) other.hidden = e.target.value !== 'outra'; } });
+
+// Tocar na fotinha de alguém abre ela grande por cima de tudo, até de outra janela, sem abrir nem fechar a linha. Tocar de novo fecha.
+// Ficam de fora as fotos que já são link e as da conferência do QR Code, que trocam de lugar.
+document.addEventListener('click', (e) => {
+  const small = e.target.closest?.('img.pic');
+  if (!small || small.closest('a, button, .face, [data-troca], .big-photo')) return;
+  e.preventDefault();
+  const box = document.createElement('dialog');
+  box.className = 'zoom';
+  box.setAttribute('aria-label', small.alt);
+  const big = document.createElement('img');
+  Object.assign(big, { src: small.src, alt: small.alt });
+  const name = document.createElement('strong');
+  name.textContent = small.alt.replace('Foto de ', '');
+  const close = document.createElement('button');
+  Object.assign(close, { type: 'button', className: 'alt', textContent: 'Fechar' });
+  box.append(big, name, close);
+  const leave = () => box.close();
+  addEventListener('hashchange', leave);
+  box.addEventListener('click', leave);
+  box.addEventListener('close', () => { removeEventListener('hashchange', leave); box.remove(); });
+  document.body.append(box);
+  box.showModal();
+});
+
 // Recado que ficou fora da vista aparece também embaixo da tela, por alguns segundos.
 export function tell(message) {
   document.querySelector('.toast')?.remove();

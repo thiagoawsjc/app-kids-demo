@@ -39,7 +39,7 @@ const NAMED = ['accounts', 'people', 'children', 'staff', 'pickups', 'calls', 'c
 const tidy = (name, x) => {
   if (!NAMED.includes(name)) return x;
   const clean = { ...x, raw: x.name };
-  for (const key of ['name', 'child', 'person_name', 'by_name']) if (x[key]) clean[key] = properName(x[key]);
+  for (const key of ['name', 'child', 'person_name', 'by_name']) if (x[key] && x[key] !== v.NOT_TOLD) clean[key] = properName(x[key]);
   return clean;
 };
 const get = async (...path) => { const s = await fb.getDoc(ref(...path)); return s.exists() ? tidy(path.at(-2), { id: s.id, ...s.data() }) : null; };
@@ -304,9 +304,9 @@ const pickersOf = async (uid) => (await list('people', fb.where('uid', '==', uid
 const popInside = (day) => openInside({
   data: () => dayData(day),
   people: (id) => pickersOf(day.inside.get(id).uid),
-  async leave(id, person) {
+  async leave(id, f) {
     const { name } = day.inside.get(id);
-    const log = await manualMove('retirada', id, person);
+    const log = await manualMove('retirada', id, f);
     day.inside.delete(id);
     const move = log && await get('pickups', log);
     if (move) day.pickups.set(log, move);
@@ -780,7 +780,8 @@ async function confirmScan(token) {
   return go('/equipe', p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
 }
 // Entrada ou saída sem QR Code, só do administrador. O registro diz que foi manual e quem liberou.
-async function manualMove(kind, id, person) {
+async function manualMove(kind, id, f) {
+  const { person } = f;
   const entry = kind === 'entrada';
   const [c, p] = await Promise.all([get('children', id), person !== 'outra' && get('people', person)]);
   if (!c || presence(c).inside === entry || (entry && v.noEvent(await freshEvents()))) return null;
@@ -788,12 +789,12 @@ async function manualMove(kind, id, person) {
   const log = newId();
   const batch = fb.writeBatch(db);
   batch.update(ref('children', id), { inside_at: entry ? fb.serverTimestamp() : null, last_scan: log });
-  batch.set(ref('pickups', log), { uid: c.uid, kind, child_id: id, child: c.raw, person_name: p ? p.name : v.NOT_TOLD, relation: p ? p.relation : '', at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
+  batch.set(ref('pickups', log), { uid: c.uid, kind, child_id: id, child: c.raw, ...(p ? { person_name: p.name, relation: p.relation } : v.notListed(f)), at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
   await batch.commit();
   return log;
 }
-async function confirmManual(kind, id, person) {
-  const log = await manualMove(kind, id, person);
+async function confirmManual(kind, id, f) {
+  const log = await manualMove(kind, id, f);
   if (!log) return open();
   return go('/equipe', `${kind === 'entrada' ? 'Entrada' : 'Saída'} de ${(await get('pickups', log)).child} registrada.`);
 }
@@ -909,7 +910,7 @@ async function submit(path, f) {
     else if (a === 'filhos' && c === 'excluir') { await eraseHistory((x) => x.child_id === b); await erase('children', b); go('/', 'Cadastro da criança excluído.'); }
     else if (a === 'filhos') await saveChild(f, b);
     else if (b === 'confirmar') await confirmScan(c);
-    else if (b === 'entrada' || b === 'saida') await confirmManual(b === 'saida' ? 'retirada' : b, c, f.person);
+    else if (b === 'entrada' || b === 'saida') await confirmManual(b === 'saida' ? 'retirada' : b, c, f);
     else if (b === 'salas') {
       if (d === 'excluir') {
         if ((await list('children', fb.where('room', '==', c))).length) throw new Invalid('Ainda há crianças nesta sala. Mude a sala delas primeiro.');

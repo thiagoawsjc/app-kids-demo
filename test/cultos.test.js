@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { eventList, eventOf, eventTotals, presences, readEvent } from '../cultos.js';
 import { callsByEvent } from '../relatorio.js';
 import { today } from '../validate.js';
-import { backTo, dayKids, movesPop, daySection, eventNow, noCallEvent, noEvent, scanProblem, insidePop, todayCards } from '../views.js';
+import { NOT_TOLD, notListed, backTo, dayKids, movesPop, daySection, eventNow, noCallEvent, noEvent, scanProblem, insidePop, todayCards } from '../views.js';
 
 const at = (s) => Date.parse(`2026-12-27T${s}:00-03:00`);
 const events = eventList({ b: { name: 'Noite', day: '2026-12-27', from: '19:00', to: '21:00' }, a: { name: 'Cedo', day: '2026-12-27', from: '09:00', to: '11:00' }, c: { name: 'Tarde', day: '2026-12-27', from: '11:00', to: '12:30' }, x: null });
@@ -88,4 +88,9 @@ test('entrou e saiu: uma vez cada criança, com a última hora e a pessoa certa'
   assert.match(String(came[1].line), /10:30[^]*Recebeu: leo/);
   assert.match(String(went[0].line), /11:00[^]*Levou: Rui \(avô\)/);
   assert.match(String(movesPop({ kind: 'saiu', kids: went, rooms: [{ name: 'Kids 2' }] })), /Saíram: 1 criança[^]*Kids 2[^]*davi/);
+});
+test('quem não tem cadastro: nome e parentesco com a marca, ou não informada', () => {
+  assert.deepEqual(notListed({ other: ' joão  da silva ', other_relation: 'Tio' }), { person_name: 'João da Silva', relation: 'Tio, Sem cadastro' });
+  assert.deepEqual(notListed({ other: 'Rosa' }), { person_name: 'Rosa', relation: 'Sem cadastro' });
+  assert.deepEqual(notListed({ other: ' ', other_relation: 'Tio' }), { person_name: NOT_TOLD, relation: '' });
 });

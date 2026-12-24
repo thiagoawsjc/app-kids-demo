@@ -20,7 +20,7 @@ export async function openInside({ data, people, leave, sheet }) {
     const { crianca } = e.target.dataset;
     if (!crianca || !e.target.open) return;
     for (const other of box.querySelectorAll('details[data-crianca][open]')) if (other !== e.target) other.open = false;
-    const select = e.target.querySelector('select');
+    const select = e.target.querySelector('[name=person]');
     if (select.dataset.pronto) return;
     select.dataset.pronto = 'sim';
     try { select.innerHTML = String(pickOptions(await people(crianca))); } catch (error) { delete select.dataset.pronto; fail(e.target, error); }
@@ -35,7 +35,7 @@ export async function openInside({ data, people, leave, sheet }) {
     if (button.disabled) return;
     button.disabled = true;
     const kid = e.target.closest('[data-crianca]');
-    try { redraw(await leave(kid.dataset.crianca, new FormData(e.target).get('person'))); box.scrollTop = 0; } catch (error) { fail(kid, error); button.disabled = false; }
+    try { redraw(await leave(kid.dataset.crianca, Object.fromEntries(new FormData(e.target)))); box.scrollTop = 0; } catch (error) { fail(kid, error); button.disabled = false; }
   });
   return { refresh: () => { if (box.isConnected && !box.querySelector('details[data-crianca][open]')) redraw(); } }; // não mexe enquanto alguém escolhe quem retirou
 }

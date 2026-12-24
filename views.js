@@ -8,7 +8,7 @@ import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
 import { callsByEvent, sessions } from './relatorio.js';
 import { LEVELS, THEMES, options, required } from './opcoes.js';
-import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
+import { ageText, cleanText, formatCpf, formatWhatsapp, maskCpf, properName, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
@@ -242,9 +242,17 @@ export const movesPop = ({ kind, kids, rooms }) => html`<div class="row"><h2 cla
 const byRoom = (kids, rooms) => [...rooms.map((r) => r.name), null].map((name) => [name, kids.filter((c) => (c.room || null) === name)]).filter(([name, list]) => name || list.length);
 // O que abre ao tocar no quadro de quem ainda está nas salas (salinhas.js). A saída por aqui é só do administrador.
 export const pickOptions = (people) => html`<option value="">Escolha</option>${people.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}<option value="outra">${NOT_TOLD}</option>`;
+// Quem está com a criança. Em "Pessoa não informada" abrem o nome e o parentesco de quem não tem cadastro (tela.js mostra e esconde).
+const whoField = (label, people) => html`<label>${label}<select name="person" required>${people ? pickOptions(people) : html`<option value="">Carregando…</option>`}</select></label>
+<div class="other" data-outra hidden><label>Nome<input name="other" maxlength="100" autocomplete="off"></label><label>Parentesco<select name="other_relation"><option value="">Escolha</option>${options().relations.map((r) => html`<option>${r}</option>`)}</select></label></div>`;
+// O registro de quem não tem cadastro leva a marca no parentesco: assim aparece igual em todas as telas. Sem nome, fica como não informada.
+export function notListed(f) {
+  const name = properName(cleanText(f.other, 100));
+  return { person_name: name || NOT_TOLD, relation: name ? [cleanText(f.other_relation, 40), 'Sem cadastro'].filter(Boolean).join(', ') : '' };
+}
 const kidsNow = (n) => (n === 1 ? '1 criança' : `${n} crianças`);
 export function insidePop({ inside, rooms, admin, notice, open }) {
-  const kid = (c) => { const line = html`${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth ? ageText(c.birth) : `Desde ${time(c.inside_at)}`}</small></span>`; return may(admin, 'manual') ? html`<li><details class="kid-out" data-crianca="${c.id}"><summary aria-label="Dar saída de ${c.name}">${line}<span class="mini out">Dar saída</span></summary><form><label>Quem levou a criança<select name="person" required><option value="">Carregando…</option></select></label><button class="out">Confirmar saída</button></form></details></li>` : html`<li class="row">${line}</li>`; };
+  const kid = (c) => { const line = html`${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth ? ageText(c.birth) : `Desde ${time(c.inside_at)}`}</small></span>`; return may(admin, 'manual') ? html`<li><details class="kid-out" data-crianca="${c.id}"><summary aria-label="Dar saída de ${c.name}">${line}<span class="mini out">Dar saída</span></summary><form>${whoField('Quem levou a criança')}<button class="out">Confirmar saída</button></form></details></li>` : html`<li class="row">${line}</li>`; };
   return html`<div class="row"><h2 class="grow">Nas salinhas</h2></div>${notice && html`<p class="msg" role="status">${notice}</p>`}
 <div class="room-list by-state">${byRoom(inside, rooms).map(([name, kids]) => {
     const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kidsNow(kids.length)}</span>`;
@@ -321,7 +329,7 @@ export const NOT_TOLD = 'Pessoa não informada';
 export const manualPage = ({ kind, child: c, people }) => { const entry = kind === 'entrada'; return html`<main>${staffNav(true, 'now')}${heading(entry ? 'Dar entrada' : 'Dar saída', entry ? '/equipe/criancas' : '/equipe')}
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}${!entry && `, desde ${time(c.inside_at)}`}</p></div></div>${foodNote(c.food)}
 <p class="msg warn">Use só quando não der para ler o QR Code. Confira quem está ${entry ? 'trazendo' : 'levando'} a criança.</p>
-<form method="post" action="/equipe/${entry ? 'entrada' : 'saida'}/${c.id}"><label>${entry ? 'Quem trouxe a criança' : 'Quem levou a criança'}<select name="person" required>${pickOptions(people)}</select></label>
+<form method="post" action="/equipe/${entry ? 'entrada' : 'saida'}/${c.id}">${whoField(entry ? 'Quem trouxe a criança' : 'Quem levou a criança', people)}
 <p class="soft">Fica registrado o seu nome, o dia, a hora e que foi liberado pelo administrador.</p><button class="${entry ? 'in' : 'out'}">${entry ? 'Confirmar entrada' : 'Confirmar saída'}</button></form></main>`; };
 
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);

@@ -30,10 +30,10 @@ const find = (list, key) => list.find((x) => x.id === key);
 
 const self = () => db.people.find((p) => p.is_self);
 // Entrada ou saída sem QR Code. Devolve o recado.
-function manualMove(kind, key, person) {
-  const entry = kind === 'entrada'; const kid = find(db.children, key); const p = find(db.people, person);
+function manualMove(kind, key, f) {
+  const entry = kind === 'entrada'; const kid = find(db.children, key); const p = find(db.people, f.person);
   kid.inside_at = entry ? Date.now() : null;
-  db.pickups.push({ kind: entry ? kind : 'retirada', manual: true, child_id: key, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
+  db.pickups.push({ kind: entry ? kind : 'retirada', manual: true, child_id: key, ...(p ? { person_name: p.name, relation: p.relation } : v.notListed(f)), at: Date.now(), day: today() }); save();
   return `${entry ? 'Entrada' : 'Saída'} de ${kid.name} registrada.`;
 }
 const roomOf = (c) => { const r = c && roomFor(c.room_id, c.birth, db.rooms); return { room: r?.name, room_icon: r?.icon }; };
@@ -109,7 +109,7 @@ const pages = {
     const sheet = { image, go, explain: (x) => String(x) };
     setupTiles(root, (tile) => {
       if (tile !== 'salinhas') return openMoves(tile, () => { const { detail, ...now } = data(); return { ...now, ...detail }; }, sheet);
-      return openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, person) => { const done = manualMove('saida', key, person); pages.staff(); return done; }, sheet });
+      return openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, f) => { const done = manualMove('saida', key, f); pages.staff(); return done; }, sheet });
     });
     search();
     setupDay();
@@ -309,7 +309,7 @@ async function submit(path, f) {
     db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
     return pages.staff(p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
   } else if (b === 'entrada' || b === 'saida' || b === 'retirada') {
-    return pages.staff(manualMove(b, c, f.person));
+    return pages.staff(manualMove(b, c, f));
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);
