@@ -24,7 +24,12 @@ export function setupSearch(box, lookup) {
       const line = item.querySelector('.parents');
       if (line) { line.textContent = names && `Responsáveis: ${names}`; line.hidden = !names; }
     }
-    for (const group of box.querySelectorAll('[data-group]')) group.hidden = words.length > 0 && !group.querySelector('[data-child]:not([hidden])');
+    for (const group of box.querySelectorAll('[data-group]')) {
+      group.hidden = words.length > 0 && !group.querySelector('[data-child]:not([hidden])');
+      if (!group.matches('details')) continue;
+      // A busca abre as salas com resultado e, ao limpar, fecha as que ela abriu.
+      if (words.length && !group.open) { group.dataset.busca = '1'; group.open = true; } else if (!words.length && group.dataset.busca) { group.open = false; setTimeout(() => delete group.dataset.busca); }
+    }
     info.hidden = !words.length;
     info.textContent = `${found.size === 0 ? 'Nenhuma criança encontrada.' : found.size === 1 ? '1 criança encontrada.' : `${found.size} crianças encontradas.`}${offline ? ' Sem conexão: busquei só pelo nome da criança.' : ''}`;
   };

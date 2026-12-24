@@ -198,9 +198,10 @@ function drawDay(day) {
   box.replaceChildren(draft.content);
   day.search();
 }
+const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quando a tela se atualiza
 function dayData({ pickups, inside, rooms, calls, stats, open, loaded, kids: known, staff }) {
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
 function watchDay(day) {
@@ -284,7 +285,9 @@ const pages = {
     return () => {
       show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
       root.querySelector('#agora').addEventListener('toggle', (e) => {
-        if (day.open === e.target.open) return;
+        const { sala } = e.target.dataset;
+        if (sala !== undefined) { if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala); return; }
+        if (e.target.id !== 'movimento' || day.open === e.target.open) return;
         day.open = e.target.open;
         if (day.open) loadMoves(day).then(() => drawDay(day)).catch((error) => { e.target.querySelector('[role=status]')?.replaceChildren(explain(error)); });
       }, true);
