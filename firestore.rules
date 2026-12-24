@@ -249,6 +249,12 @@ service cloud.firestore {
         && request.resource.data.child == child(pass().child_id).name
         && request.resource.data.person_name == person(pass().person_id).name
         && request.resource.data.relation == person(pass().person_id).relation;
+      // Saída sem o nome de quem levou: o administrador completa uma única vez, e fica gravado quem completou e quando.
+      allow update: if isAdmin() && resource.data.get('manual', false) == true && resource.data.kind == 'retirada'
+        && resource.data.person_name == 'Pessoa não informada' && request.resource.data.person_name != 'Pessoa não informada'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['person_name', 'relation', 'edited_by', 'edited_at'])
+        && text(request.resource.data.person_name, 1, 120) && text(request.resource.data.relation, 0, 60)
+        && request.resource.data.edited_by == me() && request.resource.data.edited_at == request.time;
       // A família pode apagar o histórico, mas não o registro das últimas 24 horas.
       allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
     }

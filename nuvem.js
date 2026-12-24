@@ -18,7 +18,7 @@ import { sessions } from './relatorio.js';
 import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
 import { everyone, setupPeople } from './pessoas.js';
-import { openInside, openMoves, setupTiles } from './salinhas.js';
+import { openInside, openMoves, setupComplete, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -215,7 +215,7 @@ async function statsOf(id) {
   return { calls, first, visits };
 }
 const allStats = async (ids) => new Map(await Promise.all(ids.map(async (id) => [id, await statsOf(id)])));
-const times = (k) => ({ ...k, at: ms(k.at) });
+const times = (k) => ({ ...k, at: ms(k.at), ...(k.edited_at && { edited_at: ms(k.edited_at) }) });
 const nameOf = async (uid) => (await get('people', uid).catch(() => null))?.name; // nem todo tipo de professor lê os cadastros
 // Sala, professor de cada leitura, chamados e responsáveis: só são buscados quando alguém abre o culto do dia.
 async function loadMoves(day) {
@@ -224,7 +224,7 @@ async function loadMoves(day) {
   await Promise.all([
     list('call_log', fb.where('at', '>=', startOfDay())).then((log) => { day.log = log.map(times); }),
     ...missing('child_id', day.kids).map(async (id) => day.kids.set(id, day.inside.get(id) || await get('children', id))),
-    ...missing('by', day.staff).map(async (id) => day.staff.set(id, await nameOf(id))),
+    ...[...new Set([...missing('by', day.staff), ...missing('edited_by', day.staff)])].filter(Boolean).map(async (id) => day.staff.set(id, await nameOf(id))),
   ]);
   await loadParents(day);
   day.loaded = true;
@@ -256,7 +256,7 @@ const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quand
 function dayData(day) {
   const { log, pickups, inside, rooms, calls, stats, loaded, kids: known, staff } = day;
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, parent: (id) => (parents.get(familyOf(day)(id)) || '').split(', ')[0], detail: loaded && { log, kid: (id) => known.get(id) && remember([known.get(id)])[0], room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, parent: (id) => (parents.get(familyOf(day)(id)) || '').split(', ')[0], detail: loaded && { log, kid: (id) => known.get(id) && remember([known.get(id)])[0], room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map(times).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
 // Os cultos entre dois horários, com as salas, as crianças e os chamados.
@@ -439,7 +439,7 @@ const pages = {
       setupDay();
       setupTiles(root, (tile) => openMoves(tile, async () => {
         const names = new Map(await Promise.all([...new Set(pickups.map((k) => k.by))].map(async (uid) => [uid, await nameOf(uid)])));
-        return { rooms, pickups, kid: (id) => kids.get(id) && remember([kids.get(id)])[0], room: (id) => roomOf(kids.get(id), rooms).room, staff: (uid) => names.get(uid) || 'equipe' };
+        return { admin: me.role === 'admin', rooms, pickups, kid: (id) => kids.get(id) && remember([kids.get(id)])[0], room: (id) => roomOf(kids.get(id), rooms).room, staff: (uid) => names.get(uid) || 'equipe' };
       }, { image, go, explain }));
     };
   },
@@ -516,7 +516,7 @@ const pages = {
     if (!found) return () => problem(...GONE);
     const { child, moves: all, called } = found;
     const entries = all.filter((k) => k.kind === 'entrada');
-    const names = new Map(await Promise.all([...new Set(all.slice(0, 30).map((k) => k.by))].map(async (uid) => [uid, await nameOf(uid)])));
+    const names = new Map(await Promise.all([...new Set(all.slice(0, 30).flatMap((k) => [k.by, k.edited_by]).filter(Boolean))].map(async (uid) => [uid, await nameOf(uid)])));
     return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child, rows: byPeriod(kind, entries, called), called, notice, moves: all, staff: (uid) => names.get(uid) || 'equipe' }));
   },
   async room(id) {
@@ -1010,6 +1010,18 @@ async function submit(path, f) {
 }
 
 listen(go, submit, openKid, openPhotos);
+setupComplete(async (id) => {
+  const k = await get('pickups', id);
+  return { child: k.child, people: await pickersOf(k.uid) };
+}, async (id, f) => {
+  const [k, p] = await Promise.all([get('pickups', id), f.person !== 'outra' && get('people', f.person)]);
+  if (k.person_name !== v.NOT_TOLD) throw new Invalid('Esta saída já foi completada.');
+  if (f.person !== 'outra' && p?.uid !== k.uid) throw new Invalid('Escolha quem levou a criança.');
+  const who = p ? { person_name: p.name, relation: p.relation } : v.notListed(f);
+  if (who.person_name === v.NOT_TOLD) throw new Invalid('Digite o nome de quem levou a criança.');
+  await fb.updateDoc(ref('pickups', id), { ...who, edited_by: auth.currentUser.uid, edited_at: fb.serverTimestamp() });
+  await go(location.hash.slice(1), 'Saída completada.');
+}, { image, go, explain });
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !auth.currentUser) return;

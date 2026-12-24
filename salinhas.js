@@ -1,10 +1,30 @@
 // As janelas dos quadros do dia. Em "Nas salinhas": as salas, quem ainda está em cada uma e a saída sem QR Code, sem trocar de tela.
 import { html } from './html.js';
-import { dayKids, insidePop, movesPop, pickOptions } from './views.js';
+import { completePop, dayKids, insidePop, movesPop, pickOptions } from './views.js';
 import { openSheet } from './tela.js';
 
 // Quem entrou ou saiu. `load` busca o dia: rooms, pickups, inside e como achar cada criança (dayKids).
-export const openMoves = (kind, load, sheet) => openSheet(async () => { const day = await load(); return movesPop({ kind, rooms: day.rooms, kids: dayKids(kind, day) }); }, { ...sheet, label: kind === 'entrou' ? 'Crianças que entraram' : 'Crianças que saíram' });
+export const openMoves = (kind, load, sheet) => openSheet(async () => { const day = await load(); return movesPop({ kind, rooms: day.rooms, admin: day.admin, kids: dayKids(kind, day) }); }, { ...sheet, label: kind === 'entrou' ? 'Crianças que entraram' : 'Crianças que saíram' });
+// Completa uma saída sem nome. `load(id)` traz a criança e quem pode retirar; `save(id, f)` grava e atualiza a tela.
+export function setupComplete(load, save, sheet) {
+  document.addEventListener('click', async (e) => {
+    const id = e.target.closest?.('[data-completar]')?.dataset.completar;
+    if (!id) return;
+    e.preventDefault();
+    const { box } = await openSheet(async () => completePop(await load(id)), { ...sheet, label: 'Quem levou a criança' });
+    box.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = event.target.querySelector('button');
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await save(id, Object.fromEntries(new FormData(event.target))); box.close(); } catch (error) {
+        event.target.querySelector('.msg.err')?.remove();
+        event.target.insertAdjacentHTML('afterbegin', String(html`<p class="msg err" role="alert">${sheet.explain(error)}</p>`));
+        button.disabled = false;
+      }
+    });
+  });
+}
 // `open` recebe o quadro tocado: entrou, saiu ou salinhas.
 export const setupTiles = (box, open) => box.querySelector('#totais')?.addEventListener('click', (e) => { const tile = e.target.closest('[data-quadro]'); if (tile) open(tile.dataset.quadro); });
 

@@ -214,9 +214,12 @@ const roomTitle = (rooms, name) => { const r = rooms.find((x) => x.name === name
 const eventWhen = (e) => `${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(eventStart(e)).replace('-feira', '')}, ${e.from} às ${e.to}`;
 const addEvent = (admin) => may(admin, 'events') && iconLink('plus', 'Adicionar culto', '/equipe/culto/novo', 'fill');
 // Uma entrada ou saída em linhas curtas: quando, de que forma e quem. `manual` só existe quando foi liberada pelo administrador.
-const moveCard = (k, staff, when = time) => {
+// Saída gravada sem o nome de quem levou: o administrador completa uma vez (salinhas.js), e a regra do banco não deixa mudar de novo.
+const completeButton = (k, admin) => k?.id && k.manual && !isEntry(k) && k.person_name === NOT_TOLD && may(admin, 'manual') && html`<button type="button" class="sym" data-completar="${k.id}" aria-label="Informar quem levou" title="Informar quem levou">${icon(ICONS.pencil)}</button>`;
+export const completePop = ({ child, people }) => html`<div class="row"><h2 class="grow">Quem levou ${child}?</h2></div><form>${whoField('Quem levou a criança', people)}<p class="soft">Depois de salvar, não dá para mudar.</p><button>Salvar</button></form>`;
+const moveCard = (k, staff, when = time, admin = false) => {
   const person = `${k.person_name}${k.relation && `, ${k.relation.toLowerCase()}`}`;
-  const lines = [['Forma', k.manual ? 'Administrador, sem QR Code' : 'QR Code'], ...(isEntry(k) ? [['Recebeu', staff(k.by)], k.manual && ['Trouxe', person]] : [['Deu a baixa', staff(k.by)], ['Retirou', person]])].filter(Boolean);
+  const lines = [['Forma', k.manual ? 'Administrador, sem QR Code' : 'QR Code'], ...(isEntry(k) ? [['Recebeu', staff(k.by)], k.manual && ['Trouxe', person]] : [['Deu a baixa', staff(k.by)], ['Retirou', html`${person}${completeButton(k, admin)}`], k.edited_by && ['Informou depois', `${staff(k.edited_by)}, ${day(k.edited_at)}`]])].filter(Boolean);
   return html`<div class="move"><p><span class="${isEntry(k) ? 'came' : 'left'}">${isEntry(k) ? 'Entrou' : 'Saiu'}</span> <strong>${when(k.at)}</strong></p><dl>${lines.map(([label, value]) => html`<dt>${label}</dt><dd>${value}</dd>`)}</dl></div>`;
 };
 const leftToday = ({ inside, pickups }) => new Set(pickups.filter((k) => !isEntry(k) && !inside.some((c) => c.id === k.child_id)).map((k) => k.child_id)).size;
@@ -233,12 +236,12 @@ export function dayKids(kind, { inside = [], pickups, kid, room, staff }) {
     const k = (kind === 'entrou' ? came : went).get(id);
     const at = k?.at || here.get(id)?.inside_at;
     const line = kind === 'entrou' ? html`${at ? html`Entrou às <strong>${time(at)}</strong>` : 'Sem entrada registrada'}${k && html`<br>Recebeu: ${staff(k.by)}`}` : html`Saiu às <strong>${time(at)}</strong><br>Levou: ${k.person_name}${k.relation && ` (${k.relation.toLowerCase()})`}`;
-    return { ...kid(id), id, name: kid(id)?.name || k?.child || here.get(id)?.name, room: here.get(id)?.room || room(id) || null, line };
+    return { ...kid(id), id, name: kid(id)?.name || k?.child || here.get(id)?.name, room: here.get(id)?.room || room(id) || null, line, k };
   }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
-export const movesPop = ({ kind, kids, rooms }) => html`<div class="row"><h2 class="grow">${kind === 'entrou' ? 'Entraram' : 'Saíram'}: ${kidsNow(kids.length)}</h2></div>
+export const movesPop = ({ kind, kids, rooms, admin }) => html`<div class="row"><h2 class="grow">${kind === 'entrou' ? 'Entraram' : 'Saíram'}: ${kidsNow(kids.length)}</h2></div>
 <div class="room-list">${byRoom(kids, rooms).map(([name, list]) => { const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kidsNow(list.length)}</span>`;
-  return list.length ? html`<details class="room-fold"><summary>${head}</summary><ul>${list.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">${c.line}</p></div></li>`)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`; })}</div>`;
+  return list.length ? html`<details class="room-fold"><summary>${head}</summary><ul>${list.map((c) => html`<li class="row">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">${c.line}</p></div>${kind === 'saiu' && completeButton(c.k, admin)}</li>`)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`; })}</div>`;
 const byRoom = (kids, rooms) => [...rooms.map((r) => r.name), null].map((name) => [name, kids.filter((c) => (c.room || null) === name)]).filter(([name, list]) => name || list.length);
 // O que abre ao tocar no quadro de quem ainda está nas salas (salinhas.js). A saída por aqui é só do administrador.
 export const pickOptions = (people) => html`<option value="">Escolha</option>${people.map((p) => html`<option value="${p.id}">${p.name}, ${p.relation.toLowerCase()}</option>`)}<option value="outra">${NOT_TOLD}</option>`;
@@ -266,7 +269,7 @@ function kidFold(c, { key, admin, detail, moves, parent, openRooms, visit, left 
   const family = parent?.(c.id);
   return html`<li data-child="${c.id}" data-name="${c.name}" class="${visit?.calls.length || c.call ? 'was-called' : ''}"><details class="kid-fold" data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth && ageText(c.birth)}${family && `${c.birth ? ', ' : ''}${family}`}</small></span>${left ? html`<small class="soft">Já saiu</small>` : unanswered([c])}</summary>
 <div class="stack">${foodNote(c.food)}
-${detail && mine.length ? mine.map((k) => moveCard(k, detail.staff)) : c.inside_at && html`<p>Entrou às <strong>${time(c.inside_at)}</strong></p>`}
+${detail && mine.length ? mine.map((k) => moveCard(k, detail.staff, time, admin)) : c.inside_at && html`<p>Entrou às <strong>${time(c.inside_at)}</strong></p>`}
 ${visit?.calls.map((k) => html`<p>Pais chamados às <strong>${time(k.at)}</strong>: ${k.reason}</p>`)}${!left && c.call?.seen_at && html`<p class="in">Responsável respondeu às ${time(c.call.seen_at)}</p>`}
 <div class="kid-do">${!left && html`${callTag(c.call, c, true)}${may(admin, 'manual') && html`<a class="mini out" href="/equipe/saida/${c.id}" aria-label="Dar saída de ${c.name}">Dar saída</a>`}`}${allowed('report') && html`<a class="mini card-link" href="/equipe/historico/${c.id}">Ver ficha</a>`}</div>${parentsLine}</div></details></li>`;
 }
@@ -534,7 +537,7 @@ export const historyPage = ({ admin, type, child: c, rows, called, notice, moves
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${ageText(c.birth)}, ${visits(c.stats.visits)} no total</p>${calledBadge(c.stats)}</div></div>
 ${typeTabs(type, (key) => `/equipe/historico/${c.id}/${key}`)}
 ${rows.length ? html`<ul class="rooms">${rows.map((r) => html`<li><strong>${r.label}</strong><span>${visits(r.visits)}${r.calls > 0 && `, ${calls(r.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença ainda.</p>`}
-${moves.length > 0 && html`<h2>Entradas e saídas</h2><ul>${moves.slice(0, 30).map((k) => html`<li class="moves">${moveCard(k, staff, day)}</li>`)}</ul>`}
+${moves.length > 0 && html`<h2>Entradas e saídas</h2><ul>${moves.slice(0, 30).map((k) => html`<li class="moves">${moveCard(k, staff, day, admin)}</li>`)}</ul>`}
 <h2>Pais chamados</h2>${called.length ? callList(called, admin) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
 
 // Ficha da criança, em uma janela por cima da tela. `parents`: nomes dos responsáveis, quando a pessoa pode ver.

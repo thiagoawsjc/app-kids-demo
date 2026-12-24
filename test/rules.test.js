@@ -299,7 +299,13 @@ test('só o administrador dá saída sem QR Code, e a saída fica registrada', a
   await no(leave(admin, { manual: false }));
   await no(leave(admin, { kind: 'entrada' }));
   await no(leave(admin, { child: 'Outra' }));
-  await leave(admin, { person_name: 'Pessoa não informada', relation: '' });
+  const open = 'manual-aberta';
+  await leave(admin, { person_name: 'Pessoa não informada', relation: '' }, { id: open });
+  const fill = (u, more = {}) => fb.updateDoc(u.d('pickups', open), { person_name: 'Carla Dias', relation: 'Tia, Sem cadastro', edited_by: u.uid, edited_at: fb.serverTimestamp(), ...more });
+  for (const u of [staff, ana, bia]) await no(fill(u));
+  for (const more of [{ edited_by: staff.uid }, { edited_at: later(0) }, { person_name: 'Pessoa não informada' }, { person_name: '' }, { child: 'Outra' }, { by: staff.uid }, { at: fb.serverTimestamp() }]) await no(fill(admin, more));
+  await fill(admin);
+  await no(fill(admin, { person_name: 'Outro Nome' })); // só uma vez
   assert.equal((await fb.getDoc(ana.d('children', 'noa'))).data().inside_at, null);
   await no(leave(admin)); // já saiu
 });
