@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX, PHRASES, isChanged, readTexts, setTexts, t, wordsOf } from '../textos.js';
-import { THEMES, options, partHours, partOf, readOptions, readPart, readRequired, required, setOptions, withoutPart } from '../opcoes.js';
+import { THEMES, options, partEnd, partHours, partNow, partOf, readOptions, readPart, readRequired, required, setOptions, withoutPart } from '../opcoes.js';
 import { byFamily } from '../buscar.js';
 import { realFood } from '../validate.js';
 
@@ -43,15 +43,28 @@ test('as cores continuam legíveis', () => {
 });
 test('períodos: incluir em ordem, editar e remover', () => {
   setOptions({});
-  const { data } = readPart({ name: 'Culto das 10h', from: '09:30' }, -1);
+  const { data } = readPart({ name: 'Culto das 10h', from: '09:30', to: '12:00' }, -1);
   assert.deepEqual(data.parts.map((p) => p.name), ['Manhã', 'Culto das 10h', 'Tarde', 'Noite']);
   setOptions(data);
   assert.deepEqual([0, 569, 570, 720, 1439].map(partOf), [0, 0, 1, 2, 3]);
-  assert.equal(readPart({ name: 'Manhã', from: '08:00' }, 0).data.parts[0].from, '08:00');
-  for (const f of [{ name: 'tarde', from: '08:00' }, { name: 'Novo', from: '12:00' }, { name: '', from: '08:00' }, { name: 'Novo', from: '' }]) assert.ok(readPart(f, -1).problem);
+  assert.equal(readPart({ name: 'Manhã', from: '08:00', to: '09:30' }, 0).data.parts[0].from, '08:00');
+  for (const f of [{ name: 'tarde', from: '08:00', to: '09:00' }, { name: 'Novo', from: '12:00', to: '13:00' }, { name: '', from: '08:00', to: '09:00' }, { name: 'Novo', from: '', to: '09:00' }, { name: 'Novo', from: '08:00' }, { name: 'Novo', from: '08:00', to: '08:00' }, { name: 'Novo', from: '08:00', to: '10:00' }, { name: 'Novo', from: '10:00', to: '11:00' }]) assert.ok(readPart(f, -1).problem);
   setOptions({ parts: [{ name: 'Único', from: '09:00' }] });
   assert.equal(partOf(60), 0);
   assert.ok(withoutPart(0).problem);
+  setOptions({});
+});
+test('períodos com horário final: o intervalo não some', () => {
+  setOptions({ parts: [{ name: 'Manhã', from: '10:00', to: '12:00' }, { name: 'Noite', from: '19:00', to: '21:00' }] });
+  assert.deepEqual([0, 1].map(partHours), ['das 10h às 12h', 'das 19h às 21h']);
+  // 8h, 9h, 10h, 11h59, 12h, 17h59, 18h, 19h, 21h
+  assert.deepEqual([480, 540, 600, 719, 720, 1079, 1080, 1140, 1260].map(partOf), [-1, 0, 0, 0, -1, -1, 1, 1, -1]);
+  assert.deepEqual([540, 600, 720, 1080].map(partNow), [-1, 0, -1, -1]);
+  assert.match(readPart({ name: 'Tarde', from: '11:00', to: '13:00' }, -1).problem, /Manhã/);
+  assert.match(readPart({ name: 'Tarde', from: '18:00', to: '19:30' }, -1).problem, /Noite/);
+  assert.equal(readPart({ name: 'Tarde', from: '12:00', to: '19:00' }, -1).data.parts.length, 3);
+  setOptions({ parts: [{ name: 'Manhã', from: '10:00' }, { name: 'Noite', from: '19:00' }] });
+  assert.deepEqual([0, 1].map(partEnd), ['19:00', '23:59']);
   setOptions({});
 });
 test('campos obrigatórios: o que não foi escolhido segue o padrão', () => {

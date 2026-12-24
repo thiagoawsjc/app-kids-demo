@@ -1,6 +1,6 @@
 // Calendário do mês: quantas crianças vieram em cada dia e em cada culto, e as médias. Horário de São Paulo (UTC-3).
 import { html } from './html.js';
-import { options, partHours, partOf } from './opcoes.js';
+import { options, partHours, partName, partOf } from './opcoes.js';
 
 const ZONE = 3 * 3600e3;
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -38,7 +38,6 @@ const averages = (rows, name) => html`<ul class="rooms">${rows.map((r) => html`<
 export function calendarSection({ data, label, previous, next, link }) {
   const byDay = new Map(data.days.map((d) => [d.n, d]));
   const open = data.days.at(-1)?.n;
-  const partName = (i) => options().parts[i].name;
   const service = (s) => `${WEEK[s.week]}, ${partName(s.part)}`;
   const turn = (name, d, href) => html`<a class="sym" href="${href}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></a>`;
   return html`<div class="row">${turn('Anterior', 'M14.5 5l-7 7 7 7', previous)}<h3 class="grow center">${label}</h3>${next ? turn('Próximo', 'M9.5 5l7 7-7 7', next) : html`<span class="sym"></span>`}</div>

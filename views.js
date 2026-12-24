@@ -4,7 +4,7 @@ import { eventStart, eventTotals, presences, totals } from './cultos.js';
 import { TYPES, period } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
-import { THEMES, options, partHours, partOf, required } from './opcoes.js';
+import { OUTSIDE, THEMES, options, partEnd, partHours, partNow, partOf, required } from './opcoes.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
@@ -202,9 +202,10 @@ function todayByPart(pickups, events, admin) {
   const day = today();
   const list = events.filter((e) => e.day === day);
   const parts = options().parts.map((p, i) => ({ ...p, i, ...totals(visited.filter((x) => partAt(x.at) === i)) }));
-  const now = partAt(Date.now());
+  const now = partNow(minutes(Date.now()));
+  const outside = totals(visited.filter((x) => partAt(x.at) < 0));
   return html`<div class="row"><h2 class="grow">Cultos de hoje</h2>${addEvent(admin)}</div>${list.length ? eventRows(list, events, visited, false) : html`<p class="soft">Nenhum culto cadastrado para hoje.</p>`}
-<h2>Hoje, por período</h2><ul class="rooms">${parts.map((p) => html`<li><span><strong>${p.name}</strong>${p.i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(p.i)}</small></span><span class="${p.entered ? '' : 'soft'}">${p.entered ? inOut(p.entered, p.out) : 'nenhuma criança'}</span></li>`)}</ul>`;
+<h2>Hoje, por período</h2><ul class="rooms">${parts.map((p) => html`<li><span><strong>${p.name}</strong>${p.i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(p.i)}</small></span><span class="${p.entered ? '' : 'soft'}">${p.entered ? inOut(p.entered, p.out) : 'nenhuma criança'}</span></li>`)}${outside.entered > 0 && html`<li><strong>${OUTSIDE}</strong><span>${inOut(outside.entered, outside.out)}</span></li>`}</ul>`;
 }
 // Como a entrada ou a saída foi feita. `manual` só existe na saída liberada pelo administrador.
 const way = (k) => (k.manual ? 'por liberação do administrador, sem QR Code' : 'por QR Code');
@@ -308,7 +309,8 @@ export const partPage = ({ index, message, draft }) => {
   const p = draft || options().parts[index];
   return html`<main>${staffNav(true, 'manage')}${heading(index >= 0 ? 'Editar período' : 'Novo período', '/equipe/salas')}${error(message)}
 <form method="post" action="/equipe/periodos${index >= 0 && `/${index}`}"><label>Nome do período<input name="name" value="${p?.name}" maxlength="30" placeholder="Culto da manhã" required></label>
-<label>Começa às<small>Vai até o próximo período começar. Conte um tempo antes do culto, porque vale a hora da entrada da criança.</small><input type="time" name="from" value="${p?.from}" required></label><button>Salvar</button></form></main>`;
+<div class="two"><label>Começa às<input type="time" name="from" value="${p?.from}" required></label><label>Termina às<input type="time" name="to" value="${draft ? draft.to : p && partEnd(index)}" required></label></div>
+<p class="soft">Vale a hora da entrada da criança. Quem chega até 1 hora antes também conta neste período.</p><button>Salvar</button></form></main>`;
 };
 
 export const lookPage = ({ settings: s, message, notice }) => html`<main>${manageTop(true, 'aparencia', notice, message)}
@@ -333,13 +335,14 @@ ${PHRASES.map(([id, name, items]) => html`<details class="card" ${id === open ? 
 
 // Todos os chamados do mês, do mais novo para o mais antigo. `who` mostra só os de uma pessoa da equipe.
 const dayName = (at) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date(at));
-const partAt = (at) => { const [h, m] = time(at).split(':').map(Number); return partOf(h * 60 + m); };
+const minutes = (at) => { const [h, m] = time(at).split(':').map(Number); return h * 60 + m; };
+const partAt = (at) => partOf(minutes(at));
 // Resposta rápida: já houve chamado hoje, e em qual período?
 function todayCalls(called) {
   const list = called.filter((k) => k.at >= period('dia', Date.now()).start);
-  const now = partAt(Date.now());
+  const now = partNow(minutes(Date.now()));
   return html`<section class="card today" id="hoje"><div class="row"><h2 class="grow">Chamados hoje</h2><strong class="when">${list.length}</strong></div>
-<ul class="rooms">${options().parts.map((p, i) => { const n = list.filter((k) => partAt(k.at) === i).length; return html`<li><span><strong>${p.name}</strong>${i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(i)}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`; })}</ul></section>`;
+<ul class="rooms">${options().parts.map((p, i) => { const n = list.filter((k) => partAt(k.at) === i).length; return html`<li><span><strong>${p.name}</strong>${i === now && html` <span class="ages-of">agora</span>`}<br><small class="soft">${partHours(i)}</small></span><span class="${n ? '' : 'soft'}">${n ? calls(n) : 'nenhum chamado'}</span></li>`; })}${((n) => n > 0 && html`<li><strong>${OUTSIDE}</strong><span>${calls(n)}</span></li>`)(list.filter((k) => partAt(k.at) < 0).length)}</ul></section>`;
 }
 // Só o administrador vê; a regra do banco também só aceita dele.
 const removeCall = (k) => removeButton(`Excluir chamado de ${k.child || ''} às ${time(k.at)}`, `/equipe/chamados/${k.id}/excluir`);
