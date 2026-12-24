@@ -3,8 +3,8 @@ import { calendarSection } from './calendario.js';
 import { TYPES } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
-import { THEMES, options } from './opcoes.js';
-import { ageText, formatCpf, formatWhatsapp, maskCpf, today } from './validate.js';
+import { LOCKED, THEMES, options, partHours, required } from './opcoes.js';
+import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
@@ -54,6 +54,7 @@ const ICONS = {
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3 2.5 4-4 4.5 4"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
   look: '<path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 2-2.800H18c1.600 0 2.500-1.300 2.500-3 0-5-3.800-9-8.500-9z"/><path d="M8 11.500h.01M11 7.800h.01M15.500 9h.01"/>',
+  form: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.500 9l1.200 1.200L12 8M14.500 9.500h1.500M8.500 15l1.200 1.200L12 14M14.500 15.500h1.500"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
 };
 // Botões só com o símbolo. O nome fica para o leitor de tela e para quem para o dedo ou o mouse em cima.
@@ -89,7 +90,9 @@ export const codePage = ({ manual, action, target, hidden, message, back }) => h
 <label>Código<input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
 <button>Confirmar</button></form><a href="${back}">Voltar</a></main>`;
 
-const photoField = (row, text) => html`<div class="crop" data-photo="${row?.has_photo && row.photo}"><label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : t('foto_dica')}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${row?.has_photo ? '' : html`required`}></label>
+const must = (key) => required(key) && html`required`;
+const free = (key) => !required(key) && html`<small>Opcional</small>`;
+const photoField = (row, text, key) => html`<div class="crop" data-photo="${row?.has_photo && row.photo}"><label>${text}<small>${row?.has_photo ? row.photo_draft ? 'Foto escolhida. Envie outra só se quiser trocar.' : 'Envie outra só se quiser trocar. A foto anterior fica no histórico da igreja.' : `${t('foto_dica')}${required(key) ? '' : ' Opcional.'}`}</small><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" ${!row?.has_photo && must(key)}></label>
 <div class="stage" hidden><canvas width="500" height="500" tabindex="-1" role="img" aria-label="Prévia da foto. Use as setas para mover."></canvas></div>
 <div class="tools" hidden><p class="soft center">Arraste a foto para centralizar o rosto no círculo.</p><label>Zoom<input type="range" min="1" max="4" step="0.01" value="1"></label></div>
 <button class="alt" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
@@ -99,9 +102,9 @@ export const personPage = ({ person: p = {}, self, message, action, id }) => htm
 <form method="post" action="${action}" enctype="multipart/form-data">
 <label>${t('campo_nome')}<input name="name" value="${p.name}" maxlength="120" required></label>
 <label>${t('pessoa_parentesco')}<select name="relation" required><option value="">Escolha</option>${[...new Set([...options().relations, p.relation].filter(Boolean))].map((r) => html`<option ${p.relation === r ? html`selected` : ''}>${r}</option>`)}</select></label>
-<div class="two"><label>${t('pessoa_whatsapp')}<input name="whatsapp" type="tel" value="${p.whatsapp}" placeholder="(11) 91234-5678" required></label>
-<label>CPF<input name="cpf" inputmode="numeric" value="${p.cpf}" placeholder="000.000.000-00" required></label></div>
-${photoField(p, t('foto_pessoa'))}
+<div class="two"><label>${t('pessoa_whatsapp')}${free('whatsapp')}<input name="whatsapp" type="tel" value="${p.whatsapp}" placeholder="(11) 91234-5678" ${must('whatsapp')}></label>
+<label>CPF${free('person_cpf')}<input name="cpf" inputmode="numeric" value="${p.cpf}" placeholder="000.000.000-00" ${must('person_cpf')}></label></div>
+${photoField(p, t('foto_pessoa'), 'person_photo')}
 ${!self && html`<label class="check"><input type="checkbox" name="can_pickup" value="1" ${p.can_pickup === false ? '' : html`checked`}><span>${t('pessoa_retira')}</span></label>`}
 <button>Salvar</button></form>
 ${self && !id && html`<form method="post" action="/sair"><button class="link">Sair</button></form>`}
@@ -112,10 +115,10 @@ export const childPage = ({ child: c = {}, message, action, id }) => html`<main>
 <form method="post" action="${action}" enctype="multipart/form-data">
 <label>${t('campo_nome')}<input name="name" value="${c.name}" maxlength="120" required></label>
 <label>${t('crianca_nascimento')}<small>A idade é calculada sozinha.</small><input type="date" name="birth" value="${c.birth}" max="${today()}" required></label>
-<div class="two"><label>CPF<input name="cpf" inputmode="numeric" value="${c.cpf}" placeholder="000.000.000-00" required></label>
-${options().rg ? html`<label>RG (se tiver)<input name="rg" value="${c.rg}" maxlength="20"></label>` : html`<input type="hidden" name="rg" value="${c.rg}">`}</div>
-<label>${t('crianca_restricao')}<small>${t('crianca_restricao_dica')}</small><input name="food" value="${c.food}" maxlength="200"></label>
-${photoField(c, t('foto_crianca'))}
+<div class="two"><label>CPF${free('child_cpf')}<input name="cpf" inputmode="numeric" value="${c.cpf}" placeholder="000.000.000-00" ${must('child_cpf')}></label>
+${options().rg ? html`<label>${required('rg') ? 'RG' : 'RG (se tiver)'}<input name="rg" value="${c.rg}" maxlength="20" ${must('rg')}></label>` : html`<input type="hidden" name="rg" value="${c.rg}">`}</div>
+<label>${t('crianca_restricao')}<small>${required('food') ? 'Se não tiver, escreva: não tem.' : t('crianca_restricao_dica')}</small><input name="food" value="${c.food}" maxlength="200" ${must('food')}></label>
+${photoField(c, t('foto_crianca'), 'child_photo')}
 ${!id && html`<label class="check"><input type="checkbox" name="consent" value="1" required><span>${t('autorizacao')}</span></label>`}
 <button>Salvar</button></form>
 ${id && html`<form method="post" action="/filhos/${id}/excluir" data-confirm="Excluir o cadastro desta criança?"><button class="link bad">Excluir criança</button></form>`}</main>`;
@@ -130,7 +133,7 @@ export const homePage = ({ user, children, people, whatsappEnabled, isStaff, not
   const pickers = people.filter((p) => p.can_pickup && p.has_photo);
   return html`<main>${notice && html`<p class="msg" role="status">${notice}</p>`}
 ${isStaff && html`<a class="btn dark" href="/equipe">${t('inicio_equipe')}</a>`}
-${whatsappEnabled && !user.self.whatsapp_verified_at && html`<form method="post" action="/whatsapp"><p class="msg warn">Falta confirmar seu WhatsApp ${formatWhatsapp(user.self.whatsapp)}.</p><button class="alt">Receber código no WhatsApp</button></form>`}
+${whatsappEnabled && user.self.whatsapp && !user.self.whatsapp_verified_at && html`<form method="post" action="/whatsapp"><p class="msg warn">Falta confirmar seu WhatsApp ${formatWhatsapp(user.self.whatsapp)}.</p><button class="alt">Receber código no WhatsApp</button></form>`}
 <div class="row"><h1 class="grow">${t('inicio_filhos')}</h1>${children.length > 0 && iconLink('plus', 'Cadastrar outra criança', '/filhos/novo', 'fill')}</div>
 ${children.map((c) => html`<section class="card"><div class="row">${kidPic(c)}<div class="grow"><h2>${c.name}</h2><p class="soft">${ageText(c.birth)}, ${c.room ? `Sala ${c.room}` : 'sala a definir'}</p>${c.inside && html`<p class="in">${t('inicio_dentro', { hora: time(c.inside_at) })}</p>`}</div>${iconLink('pencil', `Editar ${c.name}`, `/filhos/${c.id}`)}</div>
 ${!c.has_photo ? html`<p class="msg warn">${t('inicio_sem_foto')}</p>` : html`<form method="post" action="/filhos/${c.id}/qr"><input type="hidden" name="kind" value="${c.inside ? 'retirada' : 'entrada'}">
@@ -149,14 +152,14 @@ ${p.active ? html`<img class="qr" src="/passe/${p.id}/qr.png" alt="QR Code de ${
 ${p.active && html`<button id="enviar" type="button" data-img="/passe/${p.id}/qr.png" data-text="${t('passe_mensagem', { tipo: p.kind, crianca: p.child })}">${isEntry(p) ? t('passe_enviar_entrada') : t('passe_enviar_retirada')}</button>`}
 <a class="btn alt" href="/">Voltar</a></main>`;
 
-const foodNote = (food) => food && html`<p class="msg warn">Restrição alimentar: ${food}</p>`;
+const foodNote = (food) => realFood(food) && html`<p class="msg warn">Restrição alimentar: ${food}</p>`;
 const staffNav = (admin, here) => html`<nav class="menu">${[
   ['qr', '/equipe/camera', t('menu_qr')], ['now', '/equipe', t('menu_resumo')],
   admin ? ['manage', '/equipe/criancas', t('menu_gerenciar')] : ['kids', '/equipe/criancas', t('menu_criancas')], ['me', '/', t('menu_eu')],
 ].map(([key, href, label]) => html`<a href="${href}" class="${key}" ${(here === key || (key === 'kids' && here === 'manage')) ? html`aria-current="page"` : ''}>${icon(ICONS[key])}<span>${label}</span></a>`)}</nav>`;
 // Tudo o que é de administrador fica dentro do Gerenciamento. O professor vê só as crianças e as salas.
 const manageTop = (admin, here, notice, message, title = 'Crianças') => html`${staffNav(admin, 'manage')}${admin ? html`<h1>Gerenciamento</h1><nav class="menu three">${[
-  ['criancas', 'Crianças', 'kids'], ['salas', 'Salas', 'door'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
+  ['criancas', 'Crianças', 'kids'], ['salas', 'Salas', 'door'], ['cadastro', 'Cadastro', 'form'], ['calendario', 'Calendário', 'calendar'], ['relatorio', 'Relatório', 'chart'], ['chamados', 'Chamados', 'bell'], ['gerenciar', 'Equipe', 'team'], ['fotos', 'Fotos', 'photo'], ['frases', 'Frases', 'chat'], ['aparencia', 'Aparência', 'look'], ['ajustes', 'Ajustes', 'gear'],
 ].map(([key, label, symbol]) => html`<a href="/equipe/${key}" ${here === key ? html`aria-current="page"` : ''}>${icon(ICONS[symbol])}<span>${label}</span></a>`)}</nav>` : html`<h1>${title}</h1>`}${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}`;
 
 export const cameraPage = ({ admin }) => html`<main>${staffNav(admin, 'qr')}<h1>Ler QR Code</h1>
@@ -191,7 +194,7 @@ export function daySection({ inside, rooms, pickups, detail, open }) {
   const groups = [...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]);
   return html`<div class="facts three"><div>${t('resumo_entraram')}<strong>${total}</strong></div><div>${t('resumo_sairam')}<strong>${left}</strong></div><div>${t('resumo_faltam')}<strong>${inside.length}</strong></div></div>
 <h2>${t('resumo_salas')}</h2><ul class="rooms">${groups.filter(([name, list]) => name || list.length).map(([name, list]) => html`<li><strong class="named">${roomTitle(rooms, name)}</strong><span class="${list.length ? '' : 'soft'}">${count(list.length)}</span></li>`)}</ul>
-${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section class="stack" data-group><h3 class="named">${roomTitle(rooms, name)}</h3><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${c.food && `. Restrição: ${c.food}`}</p>${parentsLine}${calledBadge(c.stats)}${c.call && html`<p class="${c.call.seen_at ? 'in' : 'soft'}">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div>${callTag(c.call, c, true)}</li>`)}</ul></section>`)}
+${groups.filter(([, list]) => list.length).map(([name, list]) => html`<section class="stack" data-group><h3 class="named">${roomTitle(rooms, name)}</h3><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${realFood(c.food) && `. Restrição: ${c.food}`}</p>${parentsLine}${calledBadge(c.stats)}${c.call && html`<p class="${c.call.seen_at ? 'in' : 'soft'}">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}</div>${callTag(c.call, c, true)}</li>`)}</ul></section>`)}
 <details class="card" ${open ? html`open` : ''}><summary><h2>${t('resumo_movimento')}</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
 ${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3 class="named">${roomTitle(rooms, name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" data-name="${child}"><strong>${child}</strong>${moves.map((k) => html`<p class="soft">${isEntry(k) ? `Entrou às ${time(k.at)}. Quem recebeu: ${detail.staff(k.by)}.` : `Saiu às ${time(k.at)}. Quem entregou: ${detail.staff(k.by)}. Quem retirou: ${k.person_name}, ${k.relation.toLowerCase()}.`}</p>`)}</li>`)}</ul></section>`)}</details>`;
 }
@@ -207,10 +210,10 @@ function whatsappButton(phone, text) {
 
 export const callPage = ({ admin, child: c, person: p, call, church, message, sent }) => html`<main>${staffNav(admin, 'now')}${heading('Chamar responsável', '/equipe')}${error(message)}
 <div class="row">${kidPic(c)}<div><h3>${c.name}</h3><p class="soft">${roomName(c.room)}</p>${calledBadge(c.stats)}</div></div>
-<div class="row">${pic('pessoa', p)}<div><h3>${p.name}</h3><p class="soft">${p.relation}, ${formatWhatsapp(p.whatsapp)}</p></div></div>
+<div class="row">${pic('pessoa', p)}<div><h3>${p.name}</h3><p class="soft">${p.relation}, ${p.whatsapp ? formatWhatsapp(p.whatsapp) : 'sem WhatsApp no cadastro'}</p></div></div>
 ${call && html`<section class="card"><p>${call.reason}<br><span class="soft">Quem chamou: ${call.by_name}</span></p><p id="visto" class="msg" role="status">${callState(call)}</p>
 <p class="soft">${sent > 0 ? 'A notificação foi enviada ao celular da família. Se ninguém responder, mande também pelo WhatsApp:' : 'O aviso só aparece com o app aberto no celular da família. Mande também pelo WhatsApp:'}</p>
-${whatsappButton(p.whatsapp, t('whatsapp', { responsavel: p.name.split(' ')[0], igreja: church, crianca: c.name, sala: c.room ? `sala ${c.room}` : 'sala do Kids', motivo: call.reason, equipe: call.by_name }))}</section>`}
+${p.whatsapp && whatsappButton(p.whatsapp, t('whatsapp', { responsavel: p.name.split(' ')[0], igreja: church, crianca: c.name, sala: c.room ? `sala ${c.room}` : 'sala do Kids', motivo: call.reason, equipe: call.by_name }))}</section>`}
 <form method="post" action="/equipe/chamar/${c.id}"><label>Motivo<select name="reason">${options().reasons.map((r) => html`<option>${r}</option>`)}</select></label><label>Detalhe (se quiser)<input name="detail" maxlength="200"></label>
 <button class="${call ? 'alt' : ''}">${call ? 'Chamar de novo' : 'Chamar'}</button></form></main>`;
 
@@ -222,14 +225,16 @@ export const resultPage = ({ pass: p, problem }) => problem
   : html`<div class="status ${isEntry(p) ? 'entry' : ''}">${isEntry(p) ? t('ler_entrada') : t('ler_retirada')}</div>${pic('crianca', { id: p.child_id, name: p.child, has_photo: p.child_photo }, 'hero')}<main><h1>${p.child}</h1>
 <div class="facts"><div>Sala<strong class="named">${roomIcon(p.room_icon)}${p.room || 'A definir'}</strong></div><div>Idade<strong>${ageText(p.birth)}</strong></div></div>${calledBadge(p.stats)}${foodNote(p.food)}
 ${recent('crianca', p.child_id, p.child, p.child_photo, p.child_old)}
-<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">CPF ${p.cpf_mask || maskCpf(p.cpf)}</span></div></div>
+<div class="row">${pic('pessoa', { id: p.person_id, name: p.person, has_photo: p.person_photo })}<div>${isEntry(p) ? 'Responsável pelo cadastro' : 'Quem vai retirar'}<h3>${p.person}, ${p.relation.toLowerCase()}</h3><span class="soft">${p.cpf_mask || p.cpf ? `CPF ${p.cpf_mask || maskCpf(p.cpf)}` : 'Sem CPF no cadastro'}</span></div></div>
 ${recent('pessoa', p.person_id, p.person, p.person_photo, p.person_old)}
 <form method="post" action="/equipe/confirmar/${p.id}"><button class="dark">${isEntry(p) ? t('ler_botao_entrada') : t('ler_botao_retirada')}</button></form><a href="/equipe">Cancelar</a></main>`;
 
 const count = (n) => (n === 1 ? '1 criança' : `${n || 'Nenhuma'} ${n ? 'crianças' : 'criança'}`);
 export const roomsPage = ({ children, rooms, notice }) => html`<main>${manageTop(true, 'salas', notice)}
 <div class="row"><h2 class="grow">Salas</h2>${iconLink('plus', 'Adicionar sala', '/equipe/sala/nova', 'fill')}</div>
-${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIcon(r.icon, 'big') || html`<span class="sala big none" aria-hidden="true">${r.name[0]}</span>`}<div class="grow"><strong>${r.name}</strong>${roomAges(r) || html` <a class="ages-of none" href="/equipe/sala/${r.id}">Colocar idade</a>`}<p class="soft">${count(children.filter((c) => c.room === r.name).length).toLowerCase()}</p></div>${iconLink('pencil', `Editar sala ${r.name}`, `/equipe/sala/${r.id}`)}${removeButton(`Remover sala ${r.name}`, `/equipe/salas/${r.id}/excluir`)}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}</main>`;
+${rooms.length ? html`<ul>${rooms.map((r) => html`<li class="row room">${roomIcon(r.icon, 'big') || html`<span class="sala big none" aria-hidden="true">${r.name[0]}</span>`}<div class="grow"><strong>${r.name}</strong>${roomAges(r) || html` <a class="ages-of none" href="/equipe/sala/${r.id}">Colocar idade</a>`}<p class="soft">${count(children.filter((c) => c.room === r.name).length).toLowerCase()}</p></div>${iconLink('pencil', `Editar sala ${r.name}`, `/equipe/sala/${r.id}`)}${removeButton(`Remover sala ${r.name}`, `/equipe/salas/${r.id}/excluir`)}</li>`)}</ul>` : html`<p class="soft">Nenhuma sala ainda.</p>`}
+<div class="row"><h2 class="grow">Períodos</h2>${iconLink('plus', 'Adicionar período', '/equipe/periodo/novo', 'fill')}</div>
+<ul>${options().parts.map((p, i) => html`<li class="row part"><div class="grow"><strong>${p.name}</strong><p class="soft">${partHours(i)}</p></div>${iconLink('pencil', `Editar período ${p.name}`, `/equipe/periodo/${i}`)}${options().parts.length > 1 && removeButton(`Remover período ${p.name}`, `/equipe/periodos/${i}/excluir`)}</li>`)}</ul></main>`;
 
 export const childrenPage = ({ admin, children, rooms, notice }) => html`<main>${manageTop(admin, 'criancas', notice)}
 ${admin && html`<h2>Crianças</h2>`}${children.length > 0 && searchBox}
@@ -244,9 +249,23 @@ export const settingsPage = ({ settings: s, message, notice }) => {
 <form method="post" action="/equipe/ajustes"><label>Nome que aparece no app<input name="church_name" value="${s.church_name}" maxlength="60" required></label>
 <label>Motivos para chamar os pais<small>Um em cada linha.</small>${area('reasons', o.reasons.join('\n'), Math.max(4, o.reasons.length + 1), html`required`)}</label>
 <label>Parentescos<small>Um em cada linha.</small>${area('relations', o.relations.join('\n'), Math.max(4, o.relations.length + 1), html`required`)}</label>
-<fieldset><legend>Horários do calendário</legend><div class="two"><label>A tarde começa às<input type="time" name="noon" value="${o.noon}" required></label><label>A noite começa às<input type="time" name="evening" value="${o.evening}" required></label></div></fieldset>
-<label class="check"><input type="checkbox" name="rg" value="1" ${o.rg ? html`checked` : ''}><span>Pedir o RG da criança</span></label><button>Salvar</button></form>
-<h2>Também dá para editar</h2><ul class="rooms">${[['salas', 'Salas, idades e ícones'], ['gerenciar', 'Equipe e acessos'], ['frases', 'Frases e mensagens'], ['aparencia', 'Logotipo, fundo e cores']].map(([key, text]) => html`<li><a href="/equipe/${key}">${text}</a></li>`)}</ul></main>`;
+<button>Salvar</button></form>
+<h2>Também dá para editar</h2><ul class="rooms">${[['salas', 'Salas, idades, períodos e horários'], ['cadastro', 'Campos obrigatórios do cadastro'], ['gerenciar', 'Equipe e acessos'], ['frases', 'Frases e mensagens'], ['aparencia', 'Logotipo, fundo e cores']].map(([key, text]) => html`<li><a href="/equipe/${key}">${text}</a></li>`)}</ul></main>`;
+};
+
+const FIELDS = [
+  ['Responsáveis', 'Nome e parentesco são sempre obrigatórios.', [['whatsapp', 'WhatsApp', 'Sem ele, não dá para chamar pelo WhatsApp.'], ['person_cpf', 'CPF'], ['person_photo', 'Foto do rosto', 'É ela que a equipe confere na retirada.']]],
+  ['Crianças', 'Nome e nascimento são sempre obrigatórios.', [['child_cpf', 'CPF'], ['rg', 'RG'], ['food', 'Restrição alimentar'], ['child_photo', 'Foto da criança']]],
+];
+export const requiredPage = ({ notice }) => html`<main>${manageTop(true, 'cadastro', notice)}
+<h2>Campos obrigatórios</h2><p class="soft">Marcado é obrigatório. Desmarcado, a família pode deixar em branco.</p>
+<form method="post" action="/equipe/cadastro">${FIELDS.map(([title, always, fields]) => html`<fieldset><legend>${title}</legend><p class="soft">${always}</p>${fields.map(([key, label, tip]) => html`<label class="check"><input type="checkbox" name="${key}" value="1" ${required(key) && html`checked`} ${LOCKED.includes(key) && html`disabled`}><span>${label}${LOCKED.includes(key) ? html`<small>Ainda não dá para desmarcar.</small>` : tip && html`<small>${tip}</small>`}</span></label>`)}</fieldset>`)}
+<label class="check"><input type="checkbox" name="ask_rg" value="1" ${options().rg && html`checked`}><span>Mostrar o campo RG<small>Se estiver obrigatório, ele sempre aparece.</small></span></label><button>Salvar</button></form></main>`;
+export const partPage = ({ index, message, draft }) => {
+  const p = draft || options().parts[index];
+  return html`<main>${staffNav(true, 'manage')}${heading(index >= 0 ? 'Editar período' : 'Novo período', '/equipe/salas')}${error(message)}
+<form method="post" action="/equipe/periodos${index >= 0 && `/${index}`}"><label>Nome do período<input name="name" value="${p?.name}" maxlength="30" placeholder="Culto da manhã" required></label>
+<label>Começa às<small>Vai até o próximo período começar. Conte um tempo antes do culto, porque vale a hora da entrada da criança.</small><input type="time" name="from" value="${p?.from}" required></label><button>Salvar</button></form></main>`;
 };
 
 export const lookPage = ({ settings: s, message, notice }) => html`<main>${manageTop(true, 'aparencia', notice, message)}

@@ -7,7 +7,7 @@ import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byChild, byPeriod, period } from './periodo.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readOptions, setOptions } from './opcoes.js';
+import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -146,7 +146,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -160,9 +160,10 @@ async function savePerson(f, key) {
   try {
     p.photo = await chosen(f, old);
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
-    if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if (!validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
-    if (!p.photo) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
+    if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
+    else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
+    if ((p.cpf || required('person_cpf')) && !validCpf(p.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
     keepPhoto('pessoa', old, p);
     if (old) Object.assign(old, p, old.whatsapp !== p.whatsapp && { whatsapp_verified_at: null });
     else db.people.push({ id: id(), is_self: me, ...p });
@@ -179,9 +180,11 @@ async function saveChild(f, key) {
     c.photo = await chosen(f, old);
     if (c.name.length < 3) throw new Invalid('Digite o nome completo da criança.');
     if (!validBirth(c.birth)) throw new Invalid('Confira a data de nascimento. O cadastro é para menores de 18 anos.');
-    if (!validCpf(c.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
-    if (db.children.some((x) => x.cpf === c.cpf && x.id !== key)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
-    if (!c.photo) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
+    if ((c.cpf || required('child_cpf')) && !validCpf(c.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (c.cpf && db.children.some((x) => x.cpf === c.cpf && x.id !== key)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
+    if (required('rg') && !c.rg) throw new Invalid('Digite o RG da criança.');
+    if (required('food') && !c.food) throw new Invalid('Preencha a restrição alimentar. Se não tiver, escreva: não tem.');
+    if (!c.photo && required('child_photo')) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
     keepPhoto('crianca', old, c);
     if (old) Object.assign(old, c); else db.children.push({ id: id(), ...c });
     save(); pages.home();
@@ -255,6 +258,15 @@ async function submit(path, f) {
     if (problem) return pages.phrases({ open: c, draft: f, message: problem });
     db.settings.texts = { ...db.settings.texts, ...data };
     save(); setTexts(db.settings.texts); return pages.phrases({ open: c, notice: 'Frases salvas.' });
+  } else if (b === 'periodos') {
+    const index = c ? Number(c) : -1;
+    const { problem, data } = d === 'excluir' ? withoutPart(index) : readPart(f, index);
+    if (problem) return show('Período', v.partPage({ index, draft: f, message: problem }));
+    db.settings.options = { ...db.settings.options, ...data };
+    save(); setOptions(db.settings.options); return pages.rooms();
+  } else if (b === 'cadastro') {
+    db.settings.options = { ...db.settings.options, ...readRequired(f) };
+    save(); setOptions(db.settings.options); return show('Cadastro', v.requiredPage({ notice: 'Cadastro salvo.' }));
   } else if (b === 'ajustes') {
     const { problem, data } = readOptions(f);
     if (problem) return pages.settings(problem);

@@ -49,4 +49,6 @@ export const cleanEmail = (s) => {
   return e.length <= 200 && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(e) ? e : null;
 };
 export const cleanText = (s, max = 120) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// "Não tem" no campo de restrição alimentar não vira alerta.
+export const realFood = (s) => (/^(n[ãa]o|n[ãa]o (tem|possui)|nada|nenhuma?|sem restri[çc][ãa]o)[.!]?$/i.test(String(s ?? '').trim()) ? '' : s);
 export const isUuid = (s) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s || '');

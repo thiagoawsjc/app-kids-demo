@@ -70,5 +70,5 @@ textarea{font:inherit;font-size:max(16px,calc(17px*var(--letra,1)));font-weight:
 .swatch{display:flex}.swatch i{width:30px;height:40px}.swatch i:first-child{border-radius:12px 0 0 12px}.swatch i:last-child{border-radius:0 12px 12px 0}
 .when{font-size:calc(21px*var(--letra,1));background:var(--sun);border-radius:12px;padding:2px 10px}.call-item{gap:8px}
 .ages-of{display:inline-block;background:var(--blue);border-radius:10px;padding:1px 9px;font-size:calc(14px*var(--letra,1));font-weight:700;white-space:nowrap}.ages-of.none{background:#fff1bf}.named .ages-of{margin-left:4px}.rooms li .named span{margin-left:0}.rooms li .named .ages-of{margin-left:4px}
-.menu.three a:last-child:nth-child(3n+1){grid-column:1/-1}
 .tag{flex:none;display:grid;place-items:center;min-height:44px;max-width:112px;padding:4px 14px;border-radius:14px;font-size:calc(15px*var(--letra,1));font-weight:800;line-height:1.15;text-align:center;text-decoration:none}.tag.call{background:#ffd23f;color:#12305c}.tag.wait{background:#c62828;color:#fff}.tag.yes{background:#1f7a3a;color:#fff}
+.check small{display:block}

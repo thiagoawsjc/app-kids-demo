@@ -1,10 +1,9 @@
 // Calendário do mês: quantas crianças vieram em cada dia e em cada culto, e as médias. Horário de São Paulo (UTC-3).
 import { html } from './html.js';
-import { partOf, partsText } from './opcoes.js';
+import { options, partHours, partOf } from './opcoes.js';
 
 const ZONE = 3 * 3600e3;
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const PARTS = ['de manhã', 'à tarde', 'à noite'];
 const kids = (n) => (n === 1 ? '1 criança' : `${n} crianças`);
 const mean = (list) => list.reduce((n, s) => n + s.kids.length, 0) / list.length;
 const round = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -30,7 +29,7 @@ export function monthData(start, entries) {
   const services = list.flatMap((d) => d.services);
   const group = (key) => [...new Set(services.map(key))].sort((a, b) => a - b).map((k) => { const found = services.filter((s) => key(s) === k); return { ...found[0], count: found.length, mean: mean(found) }; });
   return { month: first.getUTCMonth() + 1, blank: first.getUTCDay(), length: new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(),
-    days: list, parts: group((s) => s.part), services: group((s) => s.week * 3 + s.part) };
+    days: list, parts: group((s) => s.part), services: group((s) => s.week * 100 + s.part) };
 }
 
 const averages = (rows, name) => html`<ul class="rooms">${rows.map((r) => html`<li><span>${name(r)}<br><small class="soft">${r.count === 1 ? '1 culto' : `${r.count} cultos`}</small></span><strong>${round(r.mean)}</strong></li>`)}</ul>`;
@@ -38,7 +37,8 @@ const averages = (rows, name) => html`<ul class="rooms">${rows.map((r) => html`<
 export function calendarSection({ data, label, previous, next, link }) {
   const byDay = new Map(data.days.map((d) => [d.n, d]));
   const open = data.days.at(-1)?.n;
-  const service = (s) => `${WEEK[s.week]} ${PARTS[s.part]}`;
+  const partName = (i) => options().parts[i].name;
+  const service = (s) => `${WEEK[s.week]}, ${partName(s.part)}`;
   const turn = (name, d, href) => html`<a class="sym" href="${href}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></a>`;
   return html`<div class="row">${turn('Anterior', 'M14.5 5l-7 7 7 7', previous)}<h3 class="grow center">${label}</h3>${next ? turn('Próximo', 'M9.5 5l7 7-7 7', next) : html`<span class="sym"></span>`}</div>
 <div class="month">${WEEK.map((w) => html`<abbr title="${w}">${w.slice(0, 3)}</abbr>`)}${Array.from({ length: data.blank }, () => html`<i></i>`)}${Array.from({ length: data.length }, (_, i) => {
@@ -49,8 +49,8 @@ ${open ? html`<p class="soft">Toque no dia para ver cada culto.</p>` : html`<p c
 ${data.days.map((d) => { const repeated = d.services.reduce((n, s) => n + s.kids.length, 0) - d.total; return html`<section class="card" data-detalhe="${d.n}" ${d.n === open ? '' : html`hidden`}><h2>${WEEK[d.week]}, ${d.n}/${String(data.month).padStart(2, '0')}: ${kids(d.total)}</h2>
 ${d.services.map((s) => html`<details><summary><h3>${service(s)}: ${kids(s.kids.length)}</h3><span class="soft">Ver nomes</span></summary><ul>${s.kids.map((k) => html`<li>${link ? html`<a href="${link(k.id)}">${k.name}</a>` : k.name}</li>`)}</ul></details>`)}
 ${repeated > 0 && html`<p class="soft">${repeated === 1 ? '1 criança veio' : `${repeated} crianças vieram`} em mais de um culto.</p>`}</section>`; })}
-${open && html`<h2>Média por período</h2>${averages(data.parts, (r) => ['Manhã', 'Tarde', 'Noite'][r.part])}<h2>Média de cada culto</h2>${averages(data.services, service)}
-<p class="soft">${partsText()} As médias são deste mês e só contam os dias em que houve crianças.</p>`}`;
+${open && html`<h2>Média por período</h2>${averages(data.parts, (r) => partName(r.part))}<h2>Média de cada culto</h2>${averages(data.services, service)}
+<p class="soft">${options().parts.map((p, i) => `${p.name}: ${partHours(i)}.`).join(' ')} As médias são deste mês e só contam os dias em que houve crianças.</p>`}`;
 }
 // Tocar em um dia mostra os cultos dele, sem buscar nada de novo.
 export function setupCalendar(root) {

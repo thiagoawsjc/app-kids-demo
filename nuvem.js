@@ -6,7 +6,7 @@ import * as v from './views.js';
 import * as n from './views-nuvem.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
-import { readOptions, setOptions } from './opcoes.js';
+import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
@@ -435,6 +435,8 @@ async function route(path, notice) {
     if (b === 'ler') return pages.scan(c);
     if (b === 'criancas') return pages.children(notice);
     if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
+    if (b === 'cadastro' && me.role === 'admin') return () => show('Cadastro', v.requiredPage({ notice }));
+    if (b === 'periodo' && me.role === 'admin') return () => show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) }));
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
     if (b === 'aparencia' && me.role === 'admin') return pages.look(notice);
     if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
@@ -496,10 +498,11 @@ async function savePerson(f, key) {
   try {
     p.photo = await chosen(f, old);
     if (p.name.length < 3) throw new Invalid('Digite o nome completo.');
-    if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
-    if (!validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
-    if (!p.photo) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
-    p.cpf_mask = maskCpf(cpf);
+    if (!p.whatsapp && !f.whatsapp.trim() && !required('whatsapp')) p.whatsapp = '';
+    else if (!p.whatsapp) throw new Invalid('Confira o WhatsApp: use o DDD e os 9 números do celular.');
+    if ((cpf || required('person_cpf')) && !validCpf(cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (!p.photo && required('person_photo')) throw new Invalid('Coloque a foto do rosto. Ela é obrigatória.');
+    p.cpf_mask = cpf && maskCpf(cpf);
     const id = self ? uid : old ? key : newId();
     const batch = fb.writeBatch(db);
     keepPhoto(batch, 'pessoa', id, old, p);
@@ -520,11 +523,13 @@ async function saveChild(f, key) {
     c.photo = await chosen(f, old);
     if (c.name.length < 3) throw new Invalid('Digite o nome completo da criança.');
     if (!validBirth(c.birth)) throw new Invalid('Confira a data de nascimento. O cadastro é para menores de 18 anos.');
-    if (!validCpf(secret.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
-    if (!c.photo) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
+    if ((secret.cpf || required('child_cpf')) && !validCpf(secret.cpf)) throw new Invalid('Este CPF não é válido. Confira os números.');
+    if (required('rg') && !secret.rg) throw new Invalid('Digite o RG da criança.');
+    if (required('food') && !c.food) throw new Invalid('Preencha a restrição alimentar. Se não tiver, escreva: não tem.');
+    if (!c.photo && required('child_photo')) throw new Invalid('Coloque a foto da criança. Ela é obrigatória.');
     const others = (await mine('children')).filter((x) => x.id !== key);
     const used = await Promise.all(others.map((x) => get('children', x.id, 'private', 'dados')));
-    if (used.some((x) => x?.cpf === secret.cpf)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
+    if (secret.cpf && used.some((x) => x?.cpf === secret.cpf)) throw new Invalid('Já existe uma criança com este CPF no seu cadastro.');
     const id = old ? key : newId();
     const batch = fb.writeBatch(db);
     keepPhoto(batch, 'crianca', id, old, c);
@@ -585,6 +590,12 @@ async function saveSettings(f) {
   await saveChurch({ church_name: cleanText(f.church_name, 60) || brand.church_name, options: data });
   await loadBrand();
   go('/equipe/ajustes', 'Ajustes salvos.');
+}
+async function saveParts({ problem: wrong, data }, notice) {
+  if (wrong) throw new Invalid(wrong);
+  await saveChurch({ options: data });
+  await loadBrand();
+  go('/equipe/salas', notice);
 }
 async function saveLook(f) {
   const [logo, banner] = [await photo(f.logo, { width: 300, crop: false, max: 300000 }), await photo(f.banner, { width: 1200, height: 700, crop: false, max: 700000 })];
@@ -710,7 +721,9 @@ async function submit(path, f) {
     } else if (b === 'fotos') {
       await fb.deleteDoc(ref('photos', c));
       go('/equipe/fotos', 'Foto antiga apagada.');
-    } else if (b === 'ajustes') await saveSettings(f);
+    } else if (b === 'periodos') await (d === 'excluir' ? saveParts(withoutPart(Number(c)), 'Período removido.') : saveParts(readPart(f, c ? Number(c) : -1), 'Período salvo.'));
+    else if (b === 'cadastro') { await saveChurch({ options: readRequired(f) }); await loadBrand(); go('/equipe/cadastro', 'Cadastro salvo.'); }
+    else if (b === 'ajustes') await saveSettings(f);
     else if (b === 'aparencia') await saveLook(f);
     else if (b === 'frases') await savePhrases(f, c);
   } catch (e) {
