@@ -227,10 +227,10 @@ export const pickOptions = (people) => html`<option value="">Escolha</option>${p
 export function insidePop({ inside, rooms, admin, notice, open }) {
   const kid = (c) => { const line = html`${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><small class="soft">${c.birth ? ageText(c.birth) : `Desde ${time(c.inside_at)}`}</small></span>`; return may(admin, 'manual') ? html`<li><details class="kid-out" data-crianca="${c.id}"><summary aria-label="Dar saída de ${c.name}">${line}<span class="mini out">Dar saída</span></summary><form><label>Quem levou a criança<select name="person" required><option value="">Carregando…</option></select></label><button class="out">Confirmar saída</button></form></details></li>` : html`<li class="row">${line}</li>`; };
   return html`<div class="row"><h2 class="grow">Nas salinhas</h2></div>${notice && html`<p class="msg" role="status">${notice}</p>`}
-${inside.length ? html`<div class="room-list">${[...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]).filter(([name, kids]) => name || kids.length).map(([name, kids]) => {
-    const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end${!kids.length && ' soft'}">${count(kids.length)}</span>`;
-    return kids.length ? html`<details class="room-fold" data-abre="${name || '-'}" ${open?.has(name || '-') && html`open`}><summary>${head}</summary><ul>${kids.map(kid)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
-  })}</div>` : html`<p>Nenhuma criança nas salinhas agora.</p>`}`;
+<div class="room-list">${[...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]).filter(([name, kids]) => name || kids.length).map(([name, kids]) => {
+    const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${kids.length === 1 ? '1 criança' : `${kids.length} crianças`}</span>`;
+    return kids.length ? html`<details class="room-fold busy" data-abre="${name || '-'}" ${open?.has(name || '-') && html`open`}><summary>${head}</summary><ul>${kids.map(kid)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
+  })}</div>`;
 }
 // Uma criança do dia. Fechada: nome, idade e responsável. Aberta: horários, chamados e os botões. `visit` traz as presenças e os chamados no culto.
 function kidFold(c, { key, admin, detail, moves, parent, openRooms, visit, left }) {
@@ -522,12 +522,12 @@ ${parents && html`<h3>Responsáveis</h3><p>${parents}</p>`}
 <a class="btn alt" href="/equipe/historico/${c.id}/mes">Ver histórico completo</a>`;
 }
 
-// Uma criança por linha, com os responsáveis ao lado. Tocar em uma foto abre ela grande, com as antigas.
-const face = (kind, x, text) => html`<figure><a href="/equipe/foto/${kind}/${x.id}">${pic(kind, x)}</a><figcaption>${x.name}${text && html`<br><span class="soft">${text}</span>`}</figcaption></figure>`;
+// Um cartão por criança: a foto dela e as dos responsáveis, duas por linha, só com o primeiro nome. Tocar em uma foto abre ela grande, com o nome completo e as antigas.
+const face = (kind, x, text, corner) => html`<figure><a href="/equipe/foto/${kind}/${x.id}" aria-label="Ver a foto de ${x.name}">${pic(kind, x)}${corner}</a><figcaption><strong>${x.name.split(' ')[0]}</strong>${text && html` <span class="soft">${text}</span>`}</figcaption></figure>`;
 export const albumPeople = (people) => html`${people.map((p) => face('pessoa', p, p.relation))}`;
 export const albumPage = ({ children, rooms, notice, people }) => html`<main>${manageTop(true, 'fotos', notice)}
-<div class="row"><h2 class="grow">Fotos</h2>${iconLink('clock', 'Fotos trocadas', '/equipe/fotos/trocadas')}</div>${roomFilter(children, rooms)}
-<ul class="album">${children.map((c) => html`<li class="card" data-child="${c.id}" data-na-sala="${c.room || '-'}"><div class="faces-row">${face('crianca', c, ageText(c.birth))}<div class="faces-row" data-familia="${c.uid}">${people && albumPeople(people)}</div></div><p class="named">${roomIcon(c.room_icon)}<span>${c.room || 'Sem sala'}</span></p></li>`)}</ul>
+<div class="row"><h2 class="grow">Fotos</h2>${iconLink('clock', 'Fotos trocadas', '/equipe/fotos/trocadas')}</div>${children.length > 0 && html`<div class="search thin"><input id="busca" type="search" placeholder="Buscar por nome" aria-label="Buscar por nome da criança ou do responsável" autocomplete="off"><p id="achados" class="soft" role="status" hidden></p></div>`}${roomFilter(children, rooms)}
+<ul class="album">${children.map((c) => html`<li class="card" data-child="${c.id}" data-name="${c.name}" data-na-sala="${c.room || '-'}">${face('crianca', c, ageText(c.birth), html`<span class="in-room">${roomIcon(c.room_icon)}${c.room || 'Sem sala'}</span>`)}<div data-familia="${c.uid}">${people && albumPeople(people)}</div></li>`)}</ul>
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 export const photoCard = ({ kind, row, old }) => html`<h2>${row.name}</h2><div class="big-photo">${pic(kind, row)}</div>${old.length > 0 && html`<h3>Fotos antigas</h3><div class="photos">${old.map((h) => html`<figure>${pic('historico', { ...h, has_photo: true })}<figcaption>Até ${dateOf(h.at)}</figcaption></figure>`)}</div><p><a href="/equipe/fotos/trocadas">Ver ou apagar fotos trocadas</a></p>`}`;
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}

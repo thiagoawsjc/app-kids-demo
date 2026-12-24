@@ -79,9 +79,10 @@ const statsOf = (key) => {
 const callOf = (c) => db.calls.find((k) => k.id === c.id && k.at >= c.inside_at);
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
+const parentNames = async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')]));
 const search = () => {
   if (!root.querySelector('#busca')) return;
-  const apply = setupSearch(root, async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')])));
+  const apply = setupSearch(root, parentNames);
   root.querySelector('#busca').addEventListener('input', apply);
   setupRooms(root, apply);
 };
@@ -192,7 +193,7 @@ const pages = {
     show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
   },
   access(notice) { show('Liberações', v.accessPage({ saved: db.settings.types, notice })); },
-  album() { show('Fotos', v.albumPage({ rooms: db.rooms, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c) })), people: db.people.map(withPhoto) })); setupAlbum(root); },
+  album() { show('Fotos', v.albumPage({ rooms: db.rooms, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c) })), people: db.people.map(withPhoto) })); setupAlbum(root, parentNames); },
   photos(notice) {
     show('Fotos trocadas', v.photosPage({ notice, changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
   },

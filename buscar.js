@@ -49,12 +49,12 @@ export function setupRooms(box, apply) {
   if (chosenRoom) choose(chosenRoom);
 }
 
-// Tela Fotos: só o filtro de sala. `load(uid)` busca os responsáveis quando a linha da criança aparece na tela.
-export function setupAlbum(box, load) {
-  setupRooms(box, () => {
-    const room = box.querySelector('[data-filtro][aria-pressed=true]')?.dataset.filtro;
-    box.querySelectorAll('[data-child]').forEach((x) => { x.hidden = Boolean(room && x.dataset.naSala !== room); });
-  });
+// Tela Fotos: a busca por nome e o filtro de sala. `load(uid)` busca os responsáveis quando a linha da criança aparece na tela.
+export function setupAlbum(box, lookup, load) {
+  if (!box.querySelector('#busca')) return;
+  const apply = setupSearch(box, lookup);
+  box.querySelector('#busca').addEventListener('input', apply);
+  setupRooms(box, apply);
   if (!load) return;
   const seen = new IntersectionObserver((list) => list.filter((x) => x.isIntersecting).forEach(({ target }) => { seen.unobserve(target); load(target.querySelector('[data-familia]')); }), { rootMargin: '200px' });
   box.querySelectorAll('[data-child]').forEach((x) => seen.observe(x));

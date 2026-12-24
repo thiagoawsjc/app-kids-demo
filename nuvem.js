@@ -549,7 +549,7 @@ const pages = {
     const peopleOf = (uid) => families.get(uid) || families.set(uid, list('people', fb.where('uid', '==', uid))).get(uid);
     return () => {
       show('Fotos', v.albumPage({ notice, rooms: rooms.sort(byName), children: remember(children).sort(byName).map((c) => ({ ...c, ...roomOf(c, rooms) })) }));
-      setupAlbum(root, async (box) => {
+      setupAlbum(root, searchBy((id) => children.find((c) => c.id === id)?.uid), async (box) => {
         const draft = document.createElement('template');
         try { draft.innerHTML = String(v.albumPeople(remember([...await peopleOf(box.dataset.familia)].sort((a, b) => b.is_self - a.is_self || byName(a, b))))); } catch (e) { draft.content.replaceChildren(explain(e)); }
         setImages(draft.content, image);

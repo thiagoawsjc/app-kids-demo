@@ -74,9 +74,9 @@ test('culto de hoje: as salas ficam no cartão, e quem ficou depois do fim ou é
 });
 test('nas salinhas: as salas com quem está agora, e a saída só para o administrador', () => {
   const data = { rooms: [{ id: 'k', name: 'Kids 1', icon: 'leao' }, { id: 'j', name: 'Kids 2', icon: 'leao' }], inside: [{ id: 'l', name: 'Lia', room: 'Kids 1', inside_at: at('09:00'), birth: '2020-01-01' }] };
-  assert.match(String(insidePop({ ...data, admin: true })), /Kids 1[^]*Dar saída de Lia[^]*Kids 2[^]*Nenhuma criança/);
+  assert.match(String(insidePop({ ...data, admin: true })), /Kids 1[^]*Dar saída de Lia[^]*class="room-fold empty"[^]*Kids 2[^]*0 crianças/);
   const teacher = String(insidePop(data));
   assert.match(teacher, /Lia/);
   assert.doesNotMatch(teacher, /Dar saída|<form/);
-  assert.match(String(insidePop({ ...data, inside: [] })), /Nenhuma criança nas salinhas agora/);
+  assert.match(String(insidePop({ ...data, inside: [] })), /Kids 1[^]*0 crianças[^]*Kids 2[^]*0 crianças/);
 });
