@@ -11,7 +11,7 @@ import { eventList, eventStart, eventOf, opens, presences, readEvent } from './c
 import { byFamily, setupFamilies, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
-import { Invalid, listen, photo, qrImage, render, root, setImages } from './tela.js';
+import { Invalid, listen, photo, qrImage, render, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byChild, byPeriod, period } from './periodo.js';
 import { readRoom, roomFor } from './salas.js';
@@ -378,8 +378,8 @@ const pages = {
     return () => show('Salas', v.roomsPage({ notice, children: children.map((c) => roomOf(c, rooms)), rooms: rooms.sort(byName) }));
   },
   async parents() {
-    const [people, children, rooms] = await Promise.all([list('people'), list('children'), list('rooms')]);
-    return () => { show('Pais', v.parentsPage({ families: byFamily(remember(people), remember(children).map((c) => ({ ...c, ...roomOf(c, rooms) }))) })); setupFamilies(root); };
+    const [people, children] = await Promise.all([list('people'), list('children')]);
+    return () => { show('Pais', v.parentsPage({ families: byFamily(remember(people), remember(children)) })); setupFamilies(root); };
   },
   async children(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
@@ -726,7 +726,7 @@ async function submit(path, f) {
       await batch.commit();
       sent = { child: c, count: await auth.currentUser.getIdToken().then((token) => push.send(c, token)).catch(() => null) };
       go(`/equipe/chamar/${c}`);
-    } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); const y = scrollY; await open(); scrollTo(0, y); }
+    } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); await open(); }
     else if (b === 'membros') {
       const email = cleanEmail(f.email);
       if (!email) throw new Invalid('Confira o e-mail digitado.');
@@ -764,7 +764,7 @@ async function submit(path, f) {
     const main = root.querySelector('main');
     main.querySelector('.msg.err')?.remove();
     main.querySelector('h1').insertAdjacentHTML('afterend', String(html`<p class="msg err" role="alert">${explain(e)}</p>`));
-    scrollTo(0, 0);
+    tell(main.querySelector('.msg.err'));
   }
 }
 

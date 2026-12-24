@@ -75,3 +75,4 @@ textarea{font:inherit;font-size:max(16px,calc(17px*var(--letra,1)));font-weight:
 .tools-top{display:flex;align-items:center;gap:4px}.bell{display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:3px solid #fff;border-radius:50%}.bell svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.bell.on{background:#1f7a3a;color:#fff}.bell.off{background:#ffd23f;color:#12305c;animation:pisca 1.4s ease-in-out infinite}@keyframes pisca{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.bell.off{animation:none}}
 .kids{display:grid;gap:10px;margin-left:10px;padding-left:14px;border-left:3px solid var(--blue)}.kids a{text-decoration:none}
 .rooms li{align-items:center}
+.toast{position:fixed;z-index:8;left:16px;right:16px;bottom:16px;max-width:520px;margin:0 auto;border:2px solid var(--navy);box-shadow:0 6px 24px #12305c40}

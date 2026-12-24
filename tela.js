@@ -13,17 +13,48 @@ export function setImages(box, image) {
   }
 }
 
+// A tela não pula para o topo: fica onde a pessoa está, e ao voltar para uma tela já vista abre no ponto em que ela parou.
+const seen = new Map();
+let here = null;
+let resumed = null;
+try { resumed = JSON.parse(sessionStorage.getItem('kids-ponto')); } catch { /* sem armazenamento */ }
+history.scrollRestoration = 'manual';
+addEventListener('pagehide', () => { try { sessionStorage.setItem('kids-ponto', JSON.stringify({ here, y: scrollY })); } catch { /* sem armazenamento */ } });
+const tabs = () => root.querySelector('.menu.three')?.getBoundingClientRect();
+function place(key, from, hadTabs) {
+  const start = Math.min(from, root.querySelector('main')?.offsetTop ?? 0); // tela nova: abre no começo do conteúdo, sem mostrar de novo o que já tinha subido
+  const y = here === null ? (resumed?.here === key ? resumed.y : 0) : here === key || (hadTabs && tabs()) ? from : seen.get(key) ?? start;
+  here = key;
+  scrollTo(0, y);
+}
+// Recado que ficou fora da vista aparece também embaixo da tela, por alguns segundos.
+export function tell(message) {
+  document.querySelector('.toast')?.remove();
+  if (!message) return;
+  const box = message.getBoundingClientRect();
+  if (box.top >= 0 && box.bottom <= innerHeight) return;
+  const toast = message.cloneNode(true);
+  toast.classList.add('toast');
+  document.body.append(toast);
+  setTimeout(() => toast.remove(), 5000);
+}
+
 export function render({ settings, me, title, body, image, banner, ...extra }) {
   const page = new DOMParser().parseFromString(layout({ settings, user: me ? { self: me } : null, title, body, ...extra }), 'text/html');
   setImages(page, image);
   const top = page.querySelector('.banner');
   if (top) top.style.backgroundImage = `url("${banner || 'cena.svg'}")`;
+  if (document.body.className === 'login' && page.body.className !== 'login') here = null; // acabou de entrar: começa do alto
   document.body.className = page.body.className;
   document.title = page.title;
   for (const [name, color] of Object.entries(THEMES[options().theme][1])) document.documentElement.style.setProperty(`--${name}`, color);
+  const key = location.hash.slice(1) || title;
+  const [from, menu] = [scrollY, tabs()];
+  if (here !== null) seen.set(here, from);
   root.replaceChildren(...page.body.children);
   root.querySelectorAll('.crop').forEach(setupCrop);
-  scrollTo(0, 0);
+  place(key, from, menu?.bottom > 0);
+  tell(root.querySelector('main .msg.err, main p.msg[role=status]:not([id]):not([hidden])'));
 }
 
 export function qrImage(text) {

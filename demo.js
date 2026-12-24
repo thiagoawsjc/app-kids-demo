@@ -129,7 +129,7 @@ const pages = {
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
   rooms() { show('Salas', v.roomsPage({ children: db.children.map(roomOf), rooms: db.rooms })); },
-  parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ families: byFamily(db.people.map(mine), db.children.map((c) => ({ ...mine(c), ...roomOf(c) }))) })); setupFamilies(root); },
+  parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
