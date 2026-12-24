@@ -4,7 +4,7 @@ import * as v from './views.js';
 import { eventList, eventOf, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
-import { Invalid, listen, photo, qrImage, render, unfold, root } from './tela.js';
+import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
@@ -30,12 +30,13 @@ const roomOf = (c) => { const r = c && roomFor(c.room_id, c.birth, db.rooms); re
 const withPhoto = (x) => ({ ...x, inside: v.isInside(x.inside_at), has_photo: Boolean(x.photo) });
 const settings = () => ({ ...db.settings, has_logo: true, has_banner: Boolean(db.settings.banner) });
 
+const image = (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'historico' ? db.photos : kind === 'crianca' ? db.children : db.people, key).photo);
 function show(title, body, extra = {}) {
   const me = db.user && self();
   setTexts(db.settings.texts);
   setOptions(db.settings.options);
   render({ settings: settings(), me: me && withPhoto(me), role: 'admin', alerts: db.alerts ? 'ligado' : 'desligado', title, body, banner: db.settings.banner, ...extra,
-    image: (area, kind, key) => (area === 'marca' ? db.settings.logo || 'logo.png' : area === 'passe' ? qrImage(`APPKIDS-DEMO:${kind}`) : find(kind === 'historico' ? db.photos : kind === 'crianca' ? db.children : db.people, key).photo) });
+    image });
 }
 const note = (text) => html`<p class="msg">${text}</p>`;
 
@@ -89,13 +90,13 @@ const pages = {
     if (call) showCall({ ...call, photo: find(db.children, call.id)?.photo }, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+    show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
     search();
     setupDay();
     root.querySelector('#cultos').addEventListener('toggle', (e) => {
       const { culto } = e.target.dataset;
-      if (!culto || !e.target.open) return;
+      if (!culto || !e.target.open || e.target.matches('.is-today')) return;
       const start = dayStart(eventList(db.settings.events).find((x) => x.id === culto).day);
       const body = e.target.lastElementChild;
       body.innerHTML = String(v.sessionBody({ session: sessionsIn(start, start + 864e5, true).find((x) => x.key === culto), rooms: db.rooms, id: culto, admin: true }));
@@ -352,6 +353,10 @@ async function submit(path, f) {
   save(); pages.home();
 }
 
-listen(go, submit);
+listen(go, submit, (key) => openSheet(() => {
+  const c = find(db.children, key);
+  const mine = (list) => list.filter((k) => k.child_id === key).map((k) => ({ ...k, child: c.name })).sort((a, b) => b.at - a.at);
+  return v.kidCard({ child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(key), inside: v.isInside(c.inside_at) }, moves: mine(db.pickups), called: mine(db.call_log), events: eventList(db.settings.events), parents: db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ') });
+}, { image, go, explain: (e) => String(e) }));
 document.getElementById('limpar').addEventListener('click', () => { db = empty(); save(); pages.home(); });
 pages.home();

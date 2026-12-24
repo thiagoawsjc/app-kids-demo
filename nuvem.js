@@ -11,7 +11,7 @@ import { eventList, eventStart, eventOf, opens, presences, readEvent } from './c
 import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
-import { Invalid, listen, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
+import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
@@ -203,6 +203,7 @@ async function loadMoves(day) {
   const moves = [...day.pickups.values()];
   const missing = (key, map) => [...new Set(moves.map((k) => k[key]))].filter((id) => !map.has(id));
   await Promise.all([
+    list('call_log', fb.where('at', '>=', startOfDay())).then((log) => { day.log = log.map(times); }),
     ...missing('child_id', day.kids).map(async (id) => day.kids.set(id, day.inside.get(id) || await get('children', id))),
     ...missing('by', day.staff).map(async (id) => day.staff.set(id, await nameOf(id))),
   ]);
@@ -213,17 +214,25 @@ function drawDay(day) {
   if (!box) return;
   const data = dayData(day);
   root.querySelector('#totais')?.replaceChildren(document.createRange().createContextualFragment(String(v.dayFacts(data))));
-  v.todayCounts(data).forEach((text, id) => { const line = root.querySelector(`[data-conta="${CSS.escape(id)}"]`); if (line) line.textContent = text; });
-  const draft = document.createElement('template');
-  draft.innerHTML = String(v.daySection(data));
-  setImages(draft.content, image);
-  box.replaceChildren(draft.content);
+  const draw = (target, content) => {
+    const draft = document.createElement('template');
+    draft.innerHTML = String(content);
+    setImages(draft.content, image);
+    target.replaceChildren(draft.content);
+  };
+  for (const { id, count: line, body } of v.todayCards(data)) {
+    const card = root.querySelector(`[data-culto="${CSS.escape(id)}"]`);
+    if (!card) continue;
+    draw(card.querySelector('[data-conta]'), line);
+    draw(card.lastElementChild, body);
+  }
+  draw(box, v.daySection(data));
   day.search();
 }
 const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quando a tela se atualiza
-function dayData({ pickups, inside, rooms, calls, stats, open, loaded, kids: known, staff }) {
+function dayData({ log, pickups, inside, rooms, calls, stats, open, loaded, kids: known, staff }) {
   const kids = remember([...inside.values()].filter((c) => presence(c).inside)).sort(byName);
-  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
+  return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { log, room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
 // Os cultos entre dois horários, com as salas, as crianças e os chamados.
@@ -234,6 +243,23 @@ async function sessionsIn(start, end, coming) {
   rooms.sort(byName);
   return { rooms, list: sessions({ moves: moves.map(times), calls: calls.map(times), events, rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
 }
+const GONE = ['Cadastro não encontrado', 'A família pode ter excluído o cadastro desta criança.'];
+// Tudo de uma criança: presenças e chamados, do mais novo para o mais antigo. Vale para o histórico e para a ficha.
+async function kidHistory(id) {
+  const child = fb.where('child_id', '==', id);
+  const [c, moves, calls, rooms] = await Promise.all([get('children', id), list('pickups', child), list('call_log', child), list('rooms')]);
+  if (!c) return null;
+  const newest = (list) => list.map(times).sort((a, b) => b.at - a.at);
+  const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: moves.filter((k) => k.kind === 'entrada').length };
+  return { uid: c.uid, child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms), stats }, moves: newest(moves), called: newest(calls) };
+}
+const openKid = (id) => openSheet(async () => {
+  const found = await kidHistory(id);
+  if (!found) return html`<h2>${GONE[0]}</h2><p>${GONE[1]}</p>`;
+  const people = me.can('people') ? await list('people', fb.where('uid', '==', found.uid)) : [];
+  const parents = people.sort((a, b) => b.is_self - a.is_self || byName(a, b)).map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ');
+  return v.kidCard({ ...found, parents, events: eventList(brand.events) });
+}, { image, go, explain });
 // Um culto da lista do Resumo só é buscado quando alguém toca nele.
 async function openEvent(box) {
   const id = box.dataset.culto;
@@ -337,18 +363,19 @@ const pages = {
     };
   },
   async staff(notice) {
-    const [pickups, inside, rooms, calls] = await Promise.all([me.can('report') ? list('pickups', fb.where('at', '>=', startOfDay())) : [], list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls()]);
+    const [pickups, inside, rooms, calls] = await Promise.all([me.can('report') ? list('pickups', fb.where('at', '>=', startOfDay())) : [], list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls(), freshEvents()]);
     const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, stats: await allStats(inside.map((c) => c.id)), open: false, kids: new Map(), staff: new Map() };
     return () => {
       show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
-      root.querySelector('#agora').addEventListener('toggle', (e) => {
-        const { sala } = e.target.dataset;
+      const loadDay = (box) => loadMoves(day).then(() => drawDay(day)).catch((error) => { box.querySelector('[role=status]')?.replaceChildren(explain(error)); });
+      root.querySelector('main').addEventListener('toggle', (e) => {
+        const { sala, culto } = e.target.dataset;
+        if (culto && e.target.open) { if (!e.target.matches('.is-today')) openEvent(e.target); else if (!day.loaded) loadDay(e.target); return; }
         if (sala !== undefined) { if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala); return; }
         if (e.target.id !== 'movimento' || day.open === e.target.open) return;
         day.open = e.target.open;
-        if (day.open) loadMoves(day).then(() => drawDay(day)).catch((error) => { e.target.querySelector('[role=status]')?.replaceChildren(explain(error)); });
+        if (day.open) loadDay(e.target);
       }, true);
-      root.querySelector('#cultos')?.addEventListener('toggle', (e) => { if (e.target.dataset.culto && e.target.open) openEvent(e.target); }, true);
       if (me.can('report')) setupDay();
       const family = (id) => (day.inside.get(id) || [...day.pickups.values()].find((k) => k.child_id === id))?.uid;
       day.search = setupSearch(root, searchBy(family));
@@ -432,15 +459,12 @@ const pages = {
   },
   async history(id, type, notice) {
     const kind = TYPES[type] ? type : 'mes';
-    const child = fb.where('child_id', '==', id);
-    const [c, moves, calls, rooms] = await Promise.all([get('children', id), list('pickups', child), list('call_log', child), list('rooms')]);
-    if (!c) return () => problem('Cadastro não encontrado', 'A família pode ter excluído o cadastro desta criança.');
-    const called = calls.map(times).sort((a, b) => b.at - a.at);
-    const all = moves.map(times).sort((a, b) => b.at - a.at);
+    const found = await kidHistory(id);
+    if (!found) return () => problem(...GONE);
+    const { child, moves: all, called } = found;
     const entries = all.filter((k) => k.kind === 'entrada');
     const names = new Map(await Promise.all([...new Set(all.slice(0, 30).map((k) => k.by))].map(async (uid) => [uid, await nameOf(uid)])));
-    const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: entries.length };
-    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, entries, called), called, notice, moves: all, staff: (uid) => names.get(uid) || 'equipe' }));
+    return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child, rows: byPeriod(kind, entries, called), called, notice, moves: all, staff: (uid) => names.get(uid) || 'equipe' }));
   },
   async room(id) {
     if (id === 'nova') return () => show('Nova sala', v.roomPage({}));
@@ -897,7 +921,7 @@ async function submit(path, f) {
   }
 }
 
-listen(go, submit);
+listen(go, submit, openKid);
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !auth.currentUser) return;

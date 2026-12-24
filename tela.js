@@ -87,10 +87,40 @@ export async function photo(file, { width = 500, height = width, crop = true, ma
   return data;
 }
 
-export function listen(go, submit) {
+// Janela por cima da tela. `load` busca o conteúdo; fecha no X, tocando fora ou ao ir para outra tela.
+export async function openSheet(load, { image, go, explain }) {
+  document.querySelector('dialog.sheet')?.remove();
+  const box = document.createElement('dialog');
+  box.className = 'sheet';
+  box.setAttribute('aria-label', 'Ficha da criança');
+  box.innerHTML = '<button type="button" class="sym" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="stack"><p class="soft" role="status">Carregando…</p></div>';
+  const leave = () => box.close();
+  addEventListener('hashchange', leave);
+  box.addEventListener('close', () => { removeEventListener('hashchange', leave); box.remove(); });
+  box.addEventListener('click', (e) => {
+    const link = e.target.closest('a[href^="/"]');
+    if (link) { e.preventDefault(); box.close(); go(link.getAttribute('href')); } else if (e.target === box || e.target.closest('button.sym')) box.close();
+  });
+  document.body.append(box);
+  box.showModal();
+  const body = box.lastElementChild;
+  try {
+    const draft = document.createElement('template');
+    draft.innerHTML = String(await load());
+    setImages(draft.content, image);
+    body.replaceChildren(draft.content);
+  } catch (e) { body.replaceChildren(explain(e)); }
+}
+
+// `kid` abre a ficha: vale para todo nome de criança que leva ao histórico.
+export function listen(go, submit, kid) {
   root.addEventListener('click', (e) => {
     const link = e.target.closest('a[href^="/"]');
-    if (link) { e.preventDefault(); go(link.getAttribute('href')); }
+    if (link) {
+      e.preventDefault();
+      const [, id] = link.getAttribute('href').match(/^\/equipe\/historico\/([^/]+)$/) || [];
+      if (id) kid(id); else go(link.getAttribute('href'));
+    }
     const idea = e.target.closest('[data-ideia]');
     if (idea) { const field = idea.closest('.phrase').querySelector('textarea'); field.value = idea.textContent; field.focus(); }
   });

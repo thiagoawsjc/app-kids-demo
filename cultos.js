@@ -5,6 +5,7 @@ const HOUR = 3600e3;
 const EARLY = HOUR; // as crianças costumam entrar antes de o culto começar
 const at = (day, clock) => Date.parse(`${day}T${clock}:00-03:00`);
 export const eventStart = (e) => at(e.day, e.from);
+export const eventEnd = (e) => at(e.day, e.to);
 export const opens = (e) => eventStart(e) - EARLY;
 
 export const eventList = (saved) => Object.entries(saved || {}).filter(([, e]) => e).map(([id, e]) => ({ ...e, id })).sort((a, b) => eventStart(a) - eventStart(b));

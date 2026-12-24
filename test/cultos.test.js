@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { eventList, eventOf, eventTotals, presences, readEvent } from '../cultos.js';
 import { callsByEvent } from '../relatorio.js';
-import { backTo, eventNow, noCallEvent, noEvent, scanProblem } from '../views.js';
+import { today } from '../validate.js';
+import { backTo, daySection, eventNow, noCallEvent, noEvent, scanProblem, todayCards } from '../views.js';
 
 const at = (s) => Date.parse(`2026-12-27T${s}:00-03:00`);
 const events = eventList({ b: { name: 'Noite', day: '2026-12-27', from: '19:00', to: '21:00' }, a: { name: 'Cedo', day: '2026-12-27', from: '09:00', to: '11:00' }, c: { name: 'Tarde', day: '2026-12-27', from: '11:00', to: '12:30' }, x: null });
@@ -50,4 +51,24 @@ test('chamados por culto: o atrasado conta no culto da entrada e o antigo não s
   const c = (id, child_id, s) => ({ id, child_id, at: at(s) });
   const groups = callsByEvent({ moves: [k('entrada', 'lia', '18:40'), k('entrada', 'davi', '09:05')], calls: [c('1', 'davi', '09:30'), c('2', 'lia', '21:20'), c('3', 'noa', '15:00'), c('4', 'davi', '10:10')], events });
   assert.deepEqual(groups.map((g) => [g.key, g.calls.map((x) => x.id)]), [['b', ['2']], ['a', ['4', '1']], ['sem', ['3']]]);
+});
+test('culto de hoje: as salas ficam no cartão, e quem ficou depois do fim ou é de outro horário não some', () => {
+  const day = today();
+  const start = Date.parse(`${day}T00:00:00-03:00`);
+  const list = eventList({ h: { name: 'Cedo', day, from: '00:00', to: '00:01' } });
+  const kid = (id, inside_at) => ({ id, name: id, room: 'Kids 1', inside: true, inside_at, birth: '2020-01-01' });
+  const move = (kind, id, at) => ({ id: kind + id, kind, child_id: id, child: id, person_name: 'Ana', relation: 'Mãe', by: 'x', at });
+  const data = { admin: true, events: list, rooms: [{ id: 'k', name: 'Kids 1', icon: 'leao' }], inside: [kid('Lia', start), kid('Davi', start - 5 * 3600e3)],
+    pickups: [move('entrada', 'Lia', start), move('entrada', 'Noa', start + 1), move('retirada', 'Noa', start + 9)], detail: { room: () => 'Kids 1', staff: () => 'x', log: [{ child_id: 'Noa', child: 'Noa', reason: 'Chorou', at: start + 5 }] } };
+  const [card] = todayCards(data);
+  assert.match(String(card.count), /1 ainda na sala/);
+  const body = String(card.body);
+  assert.match(body, /Dar saída de Lia/);
+  assert.match(body, /was-called.*Noa/);
+  assert.match(body, /1 já saiu/);
+  assert.doesNotMatch(body, /Davi|Dar entrada/); // já terminou
+  const rest = String(daySection(data));
+  assert.match(rest, /fora dos cultos de hoje[^]*Dar saída de Davi/);
+  assert.doesNotMatch(rest, /Dar saída de Lia/);
+  assert.doesNotMatch(String(daySection({ ...data, inside: [kid('Lia', start)] })), /Ainda no Kids/);
 });

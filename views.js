@@ -1,11 +1,11 @@
 import { html, raw } from './html.js';
 import { SKILLS } from './acessos.js';
 import { calendarSection, inOut } from './calendario.js';
-import { eventOf, eventStart, eventTotals, nextEvent, opens, presences, totals } from './cultos.js';
+import { eventEnd, eventOf, eventStart, eventTotals, nextEvent, opens, presences, totals } from './cultos.js';
 import { TYPES, period } from './periodo.js';
 import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
-import { callsByEvent } from './relatorio.js';
+import { callsByEvent, sessions } from './relatorio.js';
 import { LEVELS, OUTSIDE, THEMES, options, partEnd, partHours, partNow, partOf, required } from './opcoes.js';
 import { ageText, formatCpf, formatWhatsapp, maskCpf, realFood, today } from './validate.js';
 
@@ -230,29 +230,56 @@ const moveCard = (k, staff, when = time) => {
 const leftToday = ({ inside, pickups }) => new Set(pickups.filter((k) => !isEntry(k) && !inside.some((c) => c.id === k.child_id)).map((k) => k.child_id)).size;
 const facts = (entered, out) => html`<div class="facts three"><div>${t('resumo_entraram')}<strong>${entered}</strong></div><div>${t('resumo_sairam')}<strong>${out}</strong></div><div>${t('resumo_faltam')}<strong>${entered - out}</strong></div></div>`;
 export const dayFacts = (day) => allowed('report') && facts(day.inside.length + leftToday(day), leftToday(day));
-export function daySection({ inside, rooms, pickups, detail, open, admin, openRooms }) {
+// O nome abre a ficha da criança (tela.js). Quem não vê o histórico vê só o nome.
+const kidLink = (id, name) => (allowed('report') ? html`<a class="kid-name" href="/equipe/historico/${id}">${name}</a>` : html`<strong>${name}</strong>`);
+// Uma criança que está na sala agora, com os botões de chamar e de dar saída.
+const kidNow = (c, admin) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow">${kidLink(c.id, c.name)}<p class="soft">Desde ${time(c.inside_at)}${realFood(c.food) && `. Restrição: ${c.food}`}</p>${parentsLine}${calledBadge(c.stats)}${c.call && html`<p class="${c.call.seen_at ? 'in' : 'soft'}">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}${admin && html`<a class="mini out" href="/equipe/saida/${c.id}" aria-label="Dar saída de ${c.name}">Dar saída</a>`}</div>${callTag(c.call, c, true)}</li>`;
+const unanswered = (list) => list.some((c) => c.call && !c.call.seen_at) && html`<span class="dot">sem resposta</span>`;
+// As salas com quem está agora e, depois, quem já saiu (`gone`, só no culto de hoje).
+function roomsNow({ key, inside, gone = [], rooms, admin, openRooms, empty = true }) {
+  return html`<div class="room-list">${[...rooms.map((r) => r.name), null].map((name) => ({ name, here: inside.filter((c) => (c.room || null) === name), left: gone.find((r) => r.name === name)?.kids || [] }))
+    .filter((r) => r.here.length || r.left.length || (empty && r.name)).map(({ name, here, left }) => {
+      const id = `${key} ${name || ''}`;
+      const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${unanswered(here)}<span class="${here.length || left.length ? '' : 'soft'}">${count(here.length + left.length)}</span>${left.length > 0 && html`<small class="soft">${left.length} já ${left.length === 1 ? 'saiu' : 'saíram'}</small>`}</span>`;
+      return here.length || left.length ? html`<details class="room-fold" data-group data-sala="${id}" ${openRooms?.has(id) && html`open`}><summary>${head}</summary><ul>${here.map((c) => kidNow(c, admin))}${left.map(reportKid)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
+    })}</div>`;
+}
+const todayEvent = (at, events) => { const e = eventOf(at, events); return e?.day === today() ? e : null; };
+// O cartão do culto de hoje: quem está na sala vem do que já foi lido; quem saiu e os chamados chegam ao abrir (`detail`).
+export function todayBody(e, { inside, rooms, pickups, detail, events, admin, openRooms }) {
+  const here = inside.filter((c) => todayEvent(c.inside_at, events)?.id === e.id);
+  const session = detail && sessions({ moves: pickups, calls: detail.log || [], events, rooms, room: detail.room, start: 0, end: Infinity, coming: true }).find((x) => x.key === e.id);
+  const now = new Set(here.map((c) => c.id));
+  const gone = (session?.rooms || []).map((x) => ({ ...x, kids: x.kids.filter((c) => !now.has(c.id)) }));
+  const total = here.length + gone.reduce((n, x) => n + x.kids.length, 0);
+  return html`<div class="row"><p class="grow">${count(detail ? total : here.length)}${session?.calls > 0 && html` ${callBadge(session.calls)}`}</p>${admin && html`${Date.now() < eventEnd(e) && html`<a class="mini in" href="/equipe/criancas">Dar entrada</a>`}${iconLink('pencil', `Editar ${e.name}`, `/equipe/culto/${e.id}/editar`)}`}</div>
+${roomsNow({ key: e.id, inside: here, gone, rooms, admin, openRooms })}${!detail && html`<p class="soft" role="status">Carregando…</p>`}`;
+}
+export function daySection({ inside, rooms, pickups, detail, open, admin, openRooms, events }) {
   const left = leftToday({ inside, pickups });
   const total = inside.length + left;
-  const groups = [...rooms.map((r) => r.name), null].map((name) => [name, inside.filter((c) => (c.room || null) === name)]);
   const report = allowed('report');
+  const others = report ? inside.filter((c) => !todayEvent(c.inside_at, events)) : inside; // quem vê os cultos encontra as salas dentro do culto de hoje
   return html`${report && todayByPart(pickups)}
-<div class="row"><h2 class="grow">${t('resumo_salas')}</h2>${admin && html`<a class="mini in" href="/equipe/criancas">Dar entrada</a>`}</div><div class="room-list">${groups.filter(([name, list]) => name || list.length).map(([name, list]) => {
-    const head = html`<span class="named">${roomTitle(rooms, name)}</span><span class="end">${list.some((c) => c.call && !c.call.seen_at) && html`<span class="dot">sem resposta</span>`}<span class="${list.length ? '' : 'soft'}">${count(list.length)}</span></span>`;
-    return list.length ? html`<details class="room-fold" data-group data-sala="${name || ''}" ${openRooms?.has(name || '') && html`open`}><summary>${head}</summary><ul>${list.map((c) => html`<li class="row" data-child="${c.id}" data-name="${c.name}">${pic('crianca', c)}<div class="grow"><strong>${c.name}</strong><p class="soft">Desde ${time(c.inside_at)}${realFood(c.food) && `. Restrição: ${c.food}`}</p>${parentsLine}${calledBadge(c.stats)}${c.call && html`<p class="${c.call.seen_at ? 'in' : 'soft'}">${c.call.seen_at ? `Responsável respondeu às ${time(c.call.seen_at)}` : `Responsável chamado às ${time(c.call.at)}`}</p>`}${admin && html`<a class="mini out" href="/equipe/saida/${c.id}" aria-label="Dar saída de ${c.name}">Dar saída</a>`}</div>${callTag(c.call, c, true)}</li>`)}</ul></details>` : html`<div class="room-fold empty">${head}</div>`;
-  })}</div>
+${(!report || others.length > 0) && html`<h2>${report ? 'Ainda no Kids, fora dos cultos de hoje' : t('resumo_salas')}</h2>${roomsNow({ key: 'fora', inside: others, rooms, admin, openRooms, empty: !report })}`}
 ${report && html`<details class="card" id="movimento" ${open ? html`open` : ''}><summary><h2>${t('resumo_movimento')}</h2><span class="soft">${total ? `${count(total)} entrou, ${left} saiu. Toque para ver por sala.`.replace(/(crianças) entrou/, '$1 entraram').replace(/(\d+) saiu/, (all, n) => (n === '1' ? all : `${n} saíram`)) : 'Nenhuma entrada ou retirada ainda.'}</span></summary>
-${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3 class="named">${roomTitle(rooms, name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" class="moves" data-name="${child}"><h4>${child}</h4>${moves.map((k) => moveCard(k, detail.staff))}</li>`)}</ul></section>`)}</details>`}`;
+${!detail ? total > 0 && html`<p class="soft" role="status">Carregando…</p>` : movesByRoom(pickups, rooms, detail).map(([name, kids]) => html`<section class="stack" data-group><h3 class="named">${roomTitle(rooms, name)}</h3><ul>${kids.map(([child, moves]) => html`<li data-child="${moves[0].child_id}" class="moves" data-name="${child}"><h4>${kidLink(moves[0].child_id, child)}</h4>${moves.map((k) => moveCard(k, detail.staff))}</li>`)}</ul></section>`)}</details>`}`;
 }
 // Os próximos cultos, os de hoje e os últimos. Ao tocar em um, o app busca as salas e as crianças dele (sessionBody).
-const eventCount = (e, events, visited) => { const x = eventTotals(e, events, visited); return x.entered ? inOut(x.entered, x.out) : 'nenhuma criança'; };
-function eventFolds({ events, pickups, admin }) {
+const eventCount = (e, { events, pickups, inside }) => {
+  const x = eventTotals(e, events, presences(pickups));
+  const here = inside.filter((c) => todayEvent(c.inside_at, events)?.id === e.id);
+  return html`${unanswered(here)}${here.length > 0 && Date.now() >= eventEnd(e) && html`<span class="dot">${here.length} ainda na sala</span>`}<span>${x.entered ? inOut(x.entered, x.out) : 'nenhuma criança'}</span>`;
+};
+function eventFolds(day) {
+  const { events, pickups, admin } = day;
   const now = today();
-  const visited = presences(pickups);
   const near = [...events.filter((e) => e.day > now).slice(0, 2), ...events.filter((e) => e.day === now), ...events.filter((e) => e.day < now).slice(-4)].reverse();
   const sorted = [...near].sort((a, b) => (b.day === now) - (a.day === now) || (b.day > now) - (a.day > now) || (a.day > now ? eventStart(a) - eventStart(b) : eventStart(b) - eventStart(a)));
-  return html`<div class="row"><h2 class="grow">Cultos</h2>${addEvent(admin)}</div>${sorted.length ? html`<div class="room-list report">${sorted.map((e) => html`<details class="room-fold${e.day === now ? ' is-today' : ''}" data-chave="culto ${e.id}" data-culto="${e.id}"><summary><span class="grow"><strong>${e.name}</strong>${e.day >= now && html` <span class="ages-of">${e.day === now ? 'hoje' : 'próximo'}</span>`}<br><small class="soft">${eventWhen(e)}</small></span>${e.day === now && html`<span class="end soft" data-conta="${e.id}">${eventCount(e, events, visited)}</span>`}</summary><div><p class="soft" role="status">Carregando…</p></div></details>`)}</div><p><a href="/equipe/calendario">Ver todos os cultos</a></p>` : html`<p class="soft">Nenhum culto cadastrado.</p>`}`;
+  return html`<div class="row"><h2 class="grow">Cultos</h2>${addEvent(admin)}</div>${sorted.length ? html`<div class="room-list report">${sorted.map((e) => html`<details class="room-fold${e.day === now ? ' is-today' : ''}" ${e.day === now && html`data-group`} data-chave="culto ${e.id}" data-culto="${e.id}"><summary><span class="grow"><strong>${e.name}</strong>${e.day >= now && html` <span class="ages-of">${e.day === now ? 'hoje' : 'próximo'}</span>`}<br><small class="soft">${eventWhen(e)}</small></span>${e.day === now && html`<span class="end soft" data-conta="${e.id}">${eventCount(e, day)}</span>`}</summary><div>${e.day === now ? todayBody(e, day) : html`<p class="soft" role="status">Carregando…</p>`}</div></details>`)}</div><p><a href="/equipe/calendario">Ver todos os cultos</a></p>` : html`<p class="soft">Nenhum culto cadastrado.</p>`}`;
 }
-export const todayCounts = ({ events, pickups }) => new Map(events.filter((e) => e.day === today()).map((e) => [e.id, eventCount(e, events, presences(pickups))]));
+// O que muda sozinho nos cartões dos cultos de hoje: a contagem e as salas.
+export const todayCards = (day) => (allowed('report') ? day.events.filter((e) => e.day === today()).map((e) => ({ id: e.id, count: eventCount(e, day), body: todayBody(e, day) })) : []);
 const dayField = (value) => html`<label class="pick-day">Ver o resumo do dia<input type="date" id="dia" value="${value}" required></label>`;
 export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admin, 'now')}${notice && html`<p class="msg" role="status">${notice}</p>`}<div class="row"><h1 class="grow">${t('resumo_titulo')}</h1>${allowed('report') && html`${iconLink('calendar', 'Calendário', '/equipe/calendario')}${iconLink('chart', 'Relatório de presenças', '/equipe/relatorio')}`}</div>${allowed('report') && html`${dayField(today())}<div id="totais">${dayFacts(day)}</div><div id="cultos" class="stack">${eventFolds({ ...day, admin })}</div>`}${searchBox}<div id="agora" class="stack">${daySection({ ...day, admin })}</div></main>`;
 // O resumo de outro dia: os cultos dele, com as salas e as crianças.
@@ -495,6 +522,23 @@ ${typeTabs(type, (key) => `/equipe/historico/${c.id}/${key}`)}
 ${rows.length ? html`<ul class="rooms">${rows.map((r) => html`<li><strong>${r.label}</strong><span>${visits(r.visits)}${r.calls > 0 && `, ${calls(r.calls)}`}</span></li>`)}</ul>` : html`<p class="soft">Nenhuma presença ainda.</p>`}
 ${moves.length > 0 && html`<h2>Entradas e saídas</h2><ul>${moves.slice(0, 30).map((k) => html`<li class="moves">${moveCard(k, staff, day)}</li>`)}</ul>`}
 <h2>Pais chamados</h2>${called.length ? callList(called, admin) : html`<p class="soft">Os pais ainda não foram chamados.</p>`}</main>`;
+
+// Ficha da criança, em uma janela por cima da tela. `parents`: nomes dos responsáveis, quando a pessoa pode ver.
+const SHOWN = 6;
+const dateOf = (at) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' }).format(new Date(at));
+export function kidCard({ child: c, moves, called, events, parents }) {
+  const seen = presences(moves).reverse();
+  const share = seen.length > 0 && Math.round((100 * c.stats.first) / seen.length);
+  const more = (n) => n > SHOWN && html`<p class="soft">E mais ${n - SHOWN} no histórico completo.</p>`;
+  return html`<div class="row">${kidPic(c)}<div class="grow"><h2>${c.name}</h2><p class="soft">${ageText(c.birth)}, ${roomName(c.room)}</p></div></div>${foodNote(c.food)}
+<div class="facts three"><div>Presenças<strong>${seen.length}</strong></div><div>Chamados<strong>${called.length}</strong></div><div>Com chamado<strong>${share || 0}%</strong></div></div>
+${called.length > 0 && html`<p class="soft">Os pais foram chamados em ${c.stats.first} de ${visits(seen.length)}.</p>`}
+${seen.length > 0 && html`<dl class="kid-info"><dt>Primeira vez</dt><dd>${dateOf(seen.at(-1).at)}</dd><dt>Última vez</dt><dd>${dateOf(seen[0].at)}</dd></dl>`}
+${parents && html`<h3>Responsáveis</h3><p>${parents}</p>`}
+<h3>Presenças</h3>${seen.length ? html`<ul>${seen.slice(0, SHOWN).map((p) => html`<li><strong>${dateOf(p.at)}</strong>${((e) => e && html` <span class="soft">${e.name}</span>`)(eventOf(p.at, events))}<br>Entrou às ${time(p.at)}${p.out ? `, saiu às ${time(p.out)}` : c.inside && p === seen[0] ? ', está no Kids agora' : ', sem saída registrada'}</li>`)}</ul>${more(seen.length)}` : html`<p class="soft">Nenhuma presença ainda.</p>`}
+<h3>Chamados aos pais</h3>${called.length ? html`<ul>${called.slice(0, SHOWN).map((k) => html`<li class="was-called"><strong>${day(k.at)}</strong><br>${k.reason}<br><span class="soft">Quem chamou: ${k.by_name}</span></li>`)}</ul>${more(called.length)}` : html`<p class="soft">Os pais ainda não foram chamados.</p>`}
+<a class="btn alt" href="/equipe/historico/${c.id}/mes">Ver histórico completo</a>`;
+}
 
 export const photosPage = ({ changes, more, notice }) => html`<main>${manageTop(true, 'fotos', notice)}
 <p class="soft">Fotos trocadas ficam guardadas aqui.</p>
