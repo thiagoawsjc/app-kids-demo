@@ -2,21 +2,24 @@
 import { html } from './html.js';
 import * as v from './views.js';
 import { eventList, eventOf, presences, readEvent } from './cultos.js';
-import { byFamily, setupFamilies, setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
-import { Invalid, listen, photo, qrImage, render, root } from './tela.js';
+import { Invalid, listen, photo, qrImage, render, unfold, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
+import { typeList, withName, withSkills, withoutType } from './acessos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { readRoom, roomFor } from './salas.js';
-import { cleanEmail, cleanText, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
+import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 const KEY = 'app-kids-demo-1';
 const empty = () => ({ user: null, people: [], children: [], rooms: [], passes: [], pickups: [], staff: [], photos: [], calls: [], call_log: [], settings: { church_name: 'Ministério infantil', version: 1 } });
 let db = empty();
 try { db = { ...db, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* sem armazenamento: vale enquanto a página estiver aberta */ }
+// Quem já usava a demonstração também vê os nomes padronizados.
+for (const key of ['people', 'children', 'staff']) for (const x of db[key]) if (x.name) x.name = properName(x.name);
 let login = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* idem */ } };
 const id = () => Math.random().toString(36).slice(2, 12);
@@ -64,8 +67,19 @@ const statsOf = (key) => {
 const callOf = (c) => db.calls.find((k) => k.id === c.id && k.at >= c.inside_at);
 const todays = (childId) => db.pickups.filter((k) => k.day === today() && (!childId || k.child_id === childId));
 
-const search = () => root.querySelector('#busca')?.addEventListener('input', setupSearch(root, async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')]))));
+const search = () => {
+  if (!root.querySelector('#busca')) return;
+  const apply = setupSearch(root, async (ids) => new Map(ids.map((key) => [key, db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ')])));
+  root.querySelector('#busca').addEventListener('input', apply);
+  setupRooms(root, apply);
+};
 const moves = () => db.pickups.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
+function sessionsIn(start, end, coming) {
+  const within = (list) => list.filter((k) => k.at >= start && k.at < end).map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
+  return sessions({ moves: within(db.pickups), calls: within(db.call_log), events: eventList(db.settings.events), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, start, end, coming });
+}
+const dayStart = (date) => Date.parse(`${date}T00:00:00-03:00`);
+const setupDay = () => root.querySelector('#dia').addEventListener('change', (e) => { if (e.target.value) location.hash = e.target.value === today() ? '/equipe' : `/equipe/dia/${e.target.value}`; });
 const pages = {
   home() {
     if (!db.user) return showLogin();
@@ -78,6 +92,15 @@ const pages = {
     show('Resumo', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, detail: { room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
     search();
+    setupDay();
+    root.querySelector('#cultos').addEventListener('toggle', (e) => {
+      const { culto } = e.target.dataset;
+      if (!culto || !e.target.open) return;
+      const start = dayStart(eventList(db.settings.events).find((x) => x.id === culto).day);
+      const body = e.target.lastElementChild;
+      body.innerHTML = String(v.sessionBody({ session: sessionsIn(start, start + 864e5, true).find((x) => x.key === culto), rooms: db.rooms, id: culto, admin: true }));
+      unfold(body);
+    }, true);
   },
   camera() {
     show('Ler QR Code', v.cameraPage({ admin: true }));
@@ -90,16 +113,16 @@ const pages = {
     const c = find(db.children, key);
     show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
   },
-  exit(key) {
+  manual(kind, key) {
     const c = find(db.children, key);
-    show('Dar saída', v.exitPage({ child: { ...withPhoto(c), ...roomOf(c) }, people: db.people.filter((p) => p.can_pickup) }));
+    show(kind === 'entrada' ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...withPhoto(c), ...roomOf(c) }, people: db.people.filter((p) => p.can_pickup) }));
   },
+  day(date) { show('Resumo do dia', v.pastPage({ admin: true, day: date, rooms: db.rooms, list: sessionsIn(dayStart(date), dayStart(date) + 864e5, true) })); setupDay(); },
   report(type, back) {
     const kind = TYPES[type] ? type : 'mes';
     const offset = Math.min(0, Number(back) || 0);
     const p = period(kind, Date.now(), offset);
-    const within = (list) => list.filter((k) => k.at >= p.start && k.at < p.end).map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child);
-    show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessions({ moves: within(db.pickups), calls: within(db.call_log), events: eventList(db.settings.events), rooms: db.rooms, room: (child) => roomOf(find(db.children, child)).room, start: p.start, end: p.end }) }));
+    show('Relatório', v.reportPage({ admin: true, type: kind, offset, label: p.label, rooms: db.rooms, list: sessionsIn(p.start, p.end) }));
   },
   event(key, edit) {
     if (key === 'novo') return show('Novo culto', v.eventForm({}));
@@ -136,7 +159,7 @@ const pages = {
   parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ alerts: new Set(db.alerts ? ['eu'] : []), church: db.settings.church_name, link: location.href, families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
-  member(email) { show('Editar pessoa', v.memberPage({ member: db.staff.find((m) => m.email === email) })); },
+  member(email) { show('Editar pessoa', v.memberPage({ types: typeList(db.settings.types), member: db.staff.find((m) => m.email === email) })); },
   look(message, notice) { show('Aparência', v.lookPage({ settings: settings(), message, notice })); },
   phrases(data) { show('Frases', v.phrasesPage(data)); },
   calls(back, who, notice) {
@@ -147,7 +170,7 @@ const pages = {
     show('Chamados', v.callsPage({ offset, label: p.label, called, who, notice }));
   },
   manage(notice) {
-    show('Gerenciamento', v.managePage({ me: db.user, notice, staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
+    show('Gerenciamento', v.managePage({ me: db.user, notice, types: typeList(db.settings.types), staff: [{ email: db.user, role: 'admin', name: self()?.name }, ...db.staff.map((m) => ({ role: 'staff', ...m }))] }));
   },
   photos(notice) {
     show('Histórico de fotos', v.photosPage({ notice, changes: db.photos.map((h) => { const now = find(h.kind === 'crianca' ? db.children : db.people, h.owner_id); return { ...h, now: now && withPhoto(now) }; }).reverse() }));
@@ -160,7 +183,7 @@ function go(path) {
   if (a === 'meus-dados') return personForm(editable(self()), 'eu');
   if (a === 'responsaveis') return personForm(c === 'mae' ? { relation: 'Mãe' } : editable(find(db.people, b)), b);
   if (a === 'filhos') return childForm(editable(find(db.children, b)), b);
-  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'chamar' ? pages.call(c) : b === 'saida' ? pages.exit(c) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
+  if (a === 'equipe') return b === 'ler' ? pages.scan(c) : b === 'criancas' ? pages.children() : b === 'salas' ? pages.rooms() : b === 'pais' ? pages.parents() : b === 'cadastro' ? show('Cadastro', v.requiredPage({})) : b === 'periodo' ? show('Período', v.partPage({ index: c === 'novo' ? -1 : Number(c) })) : b === 'ajustes' ? pages.settings() : b === 'aparencia' ? pages.look() : b === 'frases' ? pages.phrases({ open: c }) : b === 'chamados' ? pages.calls(c, d) : b === 'calendario' ? pages.calendar(c) : b === 'culto' ? pages.event(c, d) : b === 'relatorio' ? pages.report(c, d) : b === 'historico' ? pages.history(c, d) : b === 'camera' ? pages.camera() : b === 'dia' ? pages.day(c) : b === 'chamar' ? pages.call(c) : b === 'entrada' || b === 'saida' ? pages.manual(b === 'saida' ? 'retirada' : b, c) : b === 'tipo' ? show('Tipo de professor', v.typePage({ type: typeList(db.settings.types).find((x) => x.id === c) })) : b === 'sala' ? pages.room(c) : b === 'fotos' ? pages.photos() : b === 'gerenciar' ? pages.manage() : b === 'pessoa' ? pages.member(decodeURIComponent(c)) : pages.staff();
   return pages.home();
 }
 
@@ -169,7 +192,7 @@ const draft = (x, old) => ({ photo: x.photo || old?.photo, has_photo: Boolean(x.
 const keepPhoto = (kind, old, x) => { if (old?.photo && old.photo !== x.photo) db.photos.push({ id: id(), kind, owner_id: old.id, name: old.name, photo: old.photo, at: Date.now() }); };
 async function savePerson(f, key) {
   const me = key === 'eu';
-  const p = { name: cleanText(f.name), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), cpf: digits(f.cpf), can_pickup: me || f.can_pickup === '1' };
+  const p = { name: properName(cleanText(f.name)), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), cpf: digits(f.cpf), can_pickup: me || f.can_pickup === '1' };
   const old = me ? self() : find(db.people, key);
   try {
     p.photo = await chosen(f, old);
@@ -188,7 +211,7 @@ async function savePerson(f, key) {
   }
 }
 async function saveChild(f, key) {
-  const c = { name: cleanText(f.name), birth: f.birth, cpf: digits(f.cpf), rg: cleanText(f.rg, 20), food: cleanText(f.food, 200) };
+  const c = { name: properName(cleanText(f.name)), birth: f.birth, cpf: digits(f.cpf), rg: cleanText(f.rg, 20), food: cleanText(f.food, 200) };
   const old = find(db.children, key);
   try {
     c.photo = await chosen(f, old);
@@ -243,11 +266,11 @@ async function submit(path, f) {
     find(db.children, x.child_id).inside_at = p.kind === 'entrada' ? x.used_at : null;
     db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
     return pages.staff(p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
-  } else if (b === 'saida') {
-    const kid = find(db.children, c); const p = find(db.people, f.person);
-    kid.inside_at = null;
-    db.pickups.push({ kind: 'retirada', manual: true, child_id: c, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
-    return pages.staff(`Saída de ${kid.name} registrada.`);
+  } else if (b === 'entrada' || b === 'saida' || b === 'retirada') {
+    const entry = b === 'entrada'; const kid = find(db.children, c); const p = find(db.people, f.person);
+    kid.inside_at = entry ? Date.now() : null;
+    db.pickups.push({ kind: entry ? b : 'retirada', manual: true, child_id: c, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
+    return pages.staff(`${entry ? 'Entrada' : 'Saída'} de ${kid.name} registrada.`);
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);
@@ -269,8 +292,14 @@ async function submit(path, f) {
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
     db.staff = db.staff.filter((m) => m.email !== email && m.email !== f.old);
-    if (email && c !== 'excluir') db.staff.push({ email, name: cleanText(f.name), role: f.role });
+    if (email && c !== 'excluir') db.staff.push({ email, name: properName(cleanText(f.name)), role: f.role, type: f.role === 'admin' ? '' : f.type });
     save(); return pages.manage('Equipe atualizada.');
+  } else if (b === 'tipos') {
+    if (d === 'excluir' && db.staff.some((m) => m.type === c)) return pages.manage('Ainda há pessoas com este tipo. Troque o tipo delas antes.');
+    const renamed = (!c || d === 'nome') && withName(db.settings.types, c, f.name, id());
+    if (renamed?.problem) return pages.manage(renamed.problem);
+    db.settings.types = d === 'excluir' ? withoutType(db.settings.types, c) : renamed ? renamed.data : withSkills(db.settings.types, c, f);
+    save(); return pages.manage('Tipos salvos.');
   } else if (b === 'chamados') {
     db.call_log = db.call_log.filter((k) => String(k.at) !== c); save();
     const [, , page, key, extra] = location.hash.slice(1).split('/');

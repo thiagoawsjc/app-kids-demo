@@ -3,14 +3,12 @@ import { html } from './html.js';
 import { t } from './textos.js';
 import { time } from './views.js';
 
-// Só o primeiro nome, mesmo quando o cadastro foi feito em maiúsculas.
-const firstName = (name) => { const first = name.trim().split(/\s+/)[0]; return first === first.toUpperCase() ? first[0] + first.slice(1).toLowerCase() : first; };
 // O iPhone não deixa o site vibrar; no Android só vibra com o app aberto na tela.
 const buzz = () => { try { navigator.vibrate?.([600, 200, 600, 200, 600]); } catch { /* sem vibração neste aparelho */ } };
 
 export function showCall(call, answer) {
   if (document.querySelector('dialog.call')) return;
-  const crianca = firstName(call.child);
+  const crianca = call.child.trim().split(/\s+/)[0]; // só o primeiro nome
   const title = t('chamado_titulo', { crianca });
   const box = document.createElement('dialog');
   box.className = 'call';

@@ -8,6 +8,13 @@ service cloud.firestore {
     function staffDoc() { return /databases/$(database)/documents/staff/$(email()); }
     function isStaff() { return verified() && exists(staffDoc()); }
     function isAdmin() { return isStaff() && get(staffDoc()).data.role == 'admin'; }
+    // Tipos de professor (acessos.js): sem tipo, ou enquanto o administrador não salvou nenhum, vale o acesso completo de professor.
+    function typesDoc() { return /databases/$(database)/documents/config/types; }
+    function allowed(key) {
+      let type = get(staffDoc()).data.get('type', '');
+      return type == '' || !exists(typesDoc()) || get(typesDoc()).data.get([type, key], false) == true;
+    }
+    function can(key) { return isStaff() && (isAdmin() || allowed(key)); }
     function owns() { return verified() && resource.data.uid == me(); }
     function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
     function photo(v, max) { return v is string && v.size() <= max && v.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'); }
@@ -29,15 +36,15 @@ service cloud.firestore {
 
     // Nome, logotipo e banner da igreja aparecem antes do login.
     match /config/{key} {
-      allow get: if true;
-      allow write: if isAdmin() && key in ['church', 'logo', 'banner'];
+      allow get: if key != 'types' || isStaff();
+      allow write: if isAdmin() && key in ['church', 'logo', 'banner', 'types'];
     }
 
     // O primeiro administrador é criado à mão no console do Firebase.
     match /staff/{address} {
       function validStaff() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['role', 'name']) && d.role in ['staff', 'admin'] && text(d.get('name', ''), 0, 120);
+        return d.keys().hasOnly(['role', 'name', 'type']) && d.role in ['staff', 'admin'] && text(d.get('type', ''), 0, 40) && text(d.get('name', ''), 0, 120);
       }
       allow get: if verified() && (address == email() || isAdmin());
       allow list: if isAdmin();
@@ -77,8 +84,8 @@ service cloud.firestore {
       }
       // No primeiro acesso a ficha ainda não existe, e a pessoa precisa poder perguntar por ela.
       // A equipe lista os responsáveis para buscar a criança pelo nome dos pais.
-      allow get: if (verified() && id == me()) || owns() || isStaff();
-      allow list: if owns() || isStaff();
+      allow get: if (verified() && id == me()) || owns() || can('people') || can('qr') || can('call');
+      allow list: if owns() || can('people');
       allow create: if verified() && valid();
       allow update: if owns() && valid() && photo_kept(id);
       allow delete: if owns();
@@ -105,19 +112,20 @@ service cloud.firestore {
         return changed().hasOnly(['inside_at', 'last_scan']) && p.child_id == id && p.used_at == request.time && p.used_by == me()
           && (p.kind == 'entrada' ? !present(resource.data) && d.inside_at == request.time : present(resource.data) && d.inside_at == null);
       }
-      // Saída sem QR Code: só o administrador, e só junto com o registro de quem liberou (coleção pickups).
+      // Entrada ou saída sem QR Code: só o administrador, e só junto com o registro de quem liberou (coleção pickups).
       function released() {
         let d = request.resource.data;
         let k = getAfter(/databases/$(database)/documents/pickups/$(d.last_scan)).data;
-        return changed().hasOnly(['inside_at', 'last_scan']) && present(resource.data) && d.inside_at == null
+        return changed().hasOnly(['inside_at', 'last_scan'])
+          && (k.kind == 'entrada' ? !present(resource.data) && d.inside_at == request.time : present(resource.data) && d.inside_at == null)
           && k.child_id == id && k.manual == true && k.at == request.time && k.by == me();
       }
       allow read: if owns() || isStaff();
       allow create: if verified() && valid() && !request.resource.data.keys().hasAny(['inside_at', 'last_scan']) && request.resource.data.room == null && request.resource.data.consent_at == request.time;
       allow update: if (owns() && valid() && photo_kept(id) && !changed().hasAny(['room', 'consent_at', 'inside_at', 'last_scan']))
-        || (isStaff() && changed().hasOnly(['room'])
+        || (can('room') && changed().hasOnly(['room'])
             && (request.resource.data.room == null || exists(/databases/$(database)/documents/rooms/$(request.resource.data.room))))
-        || (isStaff() && scanned())
+        || (can('qr') && scanned())
         || (isAdmin() && released());
       allow delete: if owns() && !present(resource.data);
       match /private/dados {
@@ -137,8 +145,8 @@ service cloud.firestore {
           && d.by == me() && d.at == request.time && d.seen_at == null;
       }
       allow read: if owns() || isStaff();
-      allow create: if isStaff() && valid();
-      allow update: if (isStaff() && valid())
+      allow create: if can('call') && valid();
+      allow update: if (can('call') && valid())
         || (owns() && resource.data.seen_at == null && request.resource.data.seen_at == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen_at']));
       allow delete: if owns() && request.time > resource.data.at + duration.value(1, 'd');
@@ -157,8 +165,8 @@ service cloud.firestore {
           && d.uid == c.uid && d.child == c.child && d.reason == c.reason && d.by_name == c.by_name
           && d.first == (!exists(path) || get(path).data.at < child(d.child_id).inside_at);
       }
-      allow read: if owns() || isStaff();
-      allow create: if isStaff() && valid();
+      allow read: if owns() || can('report');
+      allow create: if can('call') && valid();
       allow delete: if isAdmin() || (owns() && request.time > resource.data.at + duration.value(1, 'd'));
     }
 
@@ -188,7 +196,7 @@ service cloud.firestore {
 
     // O id é o código secreto dentro do QR Code. A equipe só abre um passe de cada vez, nunca a lista.
     match /passes/{id} {
-      allow get: if owns() || isStaff();
+      allow get: if owns() || can('qr');
       allow list: if owns();
       allow create: if verified() && id.size() >= 20
         && request.resource.data.keys().hasOnly(['uid', 'kind', 'child_id', 'person_id', 'expires_at', 'used_at', 'used_by'])
@@ -198,7 +206,7 @@ service cloud.firestore {
         && child(request.resource.data.child_id).uid == me() && child(request.resource.data.child_id).photo != null
         && person(request.resource.data.person_id).uid == me() && person(request.resource.data.person_id).can_pickup && person(request.resource.data.person_id).photo != null;
       // Uso único, dentro do prazo e sempre junto com o registro da entrada ou da retirada.
-      allow update: if isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
+      allow update: if can('qr') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used_at', 'used_by'])
         && resource.data.used_at == null && request.time < resource.data.expires_at
         && request.resource.data.used_at == request.time && request.resource.data.used_by == me()
         && person(resource.data.person_id).can_pickup
@@ -210,17 +218,18 @@ service cloud.firestore {
     match /pickups/{id} {
       function child_after(c) { return getAfter(/databases/$(database)/documents/children/$(c)).data; }
       function pass() { return getAfter(/databases/$(database)/documents/passes/$(id)).data; }
-      // Saída liberada pelo administrador, sem QR Code.
+      // Entrada ou saída liberada pelo administrador, sem QR Code.
       function released() {
         let d = request.resource.data; let c = child(d.child_id);
         return d.keys().hasOnly(['uid', 'kind', 'child_id', 'child', 'person_name', 'relation', 'at', 'by', 'manual'])
-          && d.manual == true && d.kind == 'retirada' && d.at == request.time && d.by == me()
-          && present(c) && child_after(d.child_id).last_scan == id && child_after(d.child_id).inside_at == null
+          && d.manual == true && d.kind in ['entrada', 'retirada'] && d.at == request.time && d.by == me()
+          && child_after(d.child_id).last_scan == id
+          && (d.kind == 'entrada' ? !present(c) && child_after(d.child_id).inside_at == request.time : present(c) && child_after(d.child_id).inside_at == null)
           && d.uid == c.uid && d.child == c.name && text(d.person_name, 1, 120) && text(d.relation, 0, 60);
       }
-      allow read: if owns() || isStaff();
+      allow read: if owns() || can('report');
       allow create: if isAdmin() && released();
-      allow create: if isStaff()
+      allow create: if can('qr')
         && request.resource.data.keys().hasOnly(['uid', 'kind', 'child_id', 'child', 'person_name', 'relation', 'at', 'by'])
         && request.resource.data.kind == pass().kind && child_after(pass().child_id).last_scan == id
         && pass().used_at == request.time && request.resource.data.at == request.time && request.resource.data.by == me()

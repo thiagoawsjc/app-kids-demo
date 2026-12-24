@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { MAX, PHRASES, isChanged, readTexts, setTexts, t, wordsOf } from '../textos.js';
 import { THEMES, options, partEnd, partHours, partNow, partOf, readOptions, readPart, readRequired, required, setOptions, withoutPart } from '../opcoes.js';
 import { byFamily } from '../buscar.js';
-import { realFood } from '../validate.js';
+import { properName, realFood } from '../validate.js';
+import { accessOfRole, typeList, withName, withSkills, withoutType } from '../acessos.js';
 
 test('frase mudada vale no app, e vazia volta à original', () => {
   setTexts({ chamado_botao: 'Já vou', entrar_titulo: '' });
@@ -77,4 +78,19 @@ test('campos obrigatórios: o que não foi escolhido segue o padrão', () => {
 test('famílias: quem fez o cadastro primeiro, com os filhos da mesma conta', () => {
   const families = byFamily([{ uid: 'b', is_self: true, name: 'Zeca' }, { uid: 'a', is_self: false, name: 'Ana' }, { uid: 'a', is_self: true, name: 'Bia' }], [{ uid: 'a', name: 'Téo' }, { uid: 'a', name: 'Lia' }]);
   assert.deepEqual(families.map((f) => [f.people.map((p) => p.name), f.children.map((c) => c.name)]), [[['Bia', 'Ana'], ['Lia', 'Téo']], [['Zeca'], []]]);
+});
+test('nomes padronizados', () => {
+  assert.deepEqual(['LIVIA DE ANDRADE WIELEWSKI', 'joão d\'ávila dos santos', 'ANA-MARIA E SILVA', 'Davi Lima'].map(properName), ['Livia de Andrade Wielewski', 'João D\'Ávila dos Santos', 'Ana-Maria e Silva', 'Davi Lima']);
+});
+test('tipos de professor', () => {
+  assert.equal(accessOfRole('admin')('qr'), true);
+  assert.equal(accessOfRole('staff', 'p1', null)('qr'), true); // nenhum tipo salvo ainda
+  const saved = withSkills(null, 'p1', { report: '1' });
+  assert.deepEqual(['report', 'qr'].map(accessOfRole('staff', 'p1', saved)), [true, false]);
+  assert.equal(accessOfRole('staff', '', saved)('qr'), true);
+  assert.equal(accessOfRole('staff', 'sumiu', saved)('qr'), false);
+  assert.equal(accessOfRole(undefined)('qr'), false);
+  assert.ok(withName(saved, undefined, 'professor 2', 'x').problem);
+  assert.equal(typeList(withName(saved, undefined, 'Auxiliar', 'x').data).at(-1).name, 'Auxiliar');
+  assert.equal(typeList(withoutType(saved, 'p1')).length, 3);
 });

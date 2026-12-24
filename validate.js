@@ -52,3 +52,8 @@ export const cleanText = (s, max = 120) => String(s ?? '').replace(/\s+/g, ' ').
 // "Não tem" no campo de restrição alimentar não vira alerta.
 export const realFood = (s) => (/^(n[ãa]o|n[ãa]o (tem|possui)|nada|nenhuma?|sem restri[çc][ãa]o)[.!]?$/i.test(String(s ?? '').trim()) ? '' : s);
 export const isUuid = (s) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s || '');
+
+// Nome de pessoa padronizado: "LIVIA DE ANDRADE" e "livia de andrade" viram "Livia de Andrade".
+const SMALL = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+export const properName = (name) => name.toLocaleLowerCase('pt-BR').split(' ')
+  .map((word, i) => (i && SMALL.has(word) ? word : word.replace(/(^|[-'’])(\p{L})/gu, (all, before, letter) => before + letter.toLocaleUpperCase('pt-BR')))).join(' ');

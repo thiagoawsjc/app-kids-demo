@@ -8,6 +8,7 @@ export function setupSearch(box, lookup) {
   return async function apply() {
     const text = input.value;
     const words = plain(text).split(/\s+/).filter(Boolean);
+    const room = box.querySelector('[data-filtro][aria-pressed=true]')?.dataset.filtro;
     let parents = new Map();
     let offline = false;
     if (words.length) {
@@ -19,7 +20,7 @@ export function setupSearch(box, lookup) {
     for (const item of box.querySelectorAll('[data-child]')) {
       const names = parents.get(item.dataset.child) || '';
       const all = plain(`${item.dataset.name} ${names}`);
-      item.hidden = !words.every((w) => all.includes(w));
+      item.hidden = !words.every((w) => all.includes(w)) || Boolean(room && item.dataset.naSala !== room);
       if (!item.hidden) found.add(item.dataset.child);
       const line = item.querySelector('.parents');
       if (line) { line.textContent = names && `Responsáveis: ${names}`; line.hidden = !names; }
@@ -30,9 +31,22 @@ export function setupSearch(box, lookup) {
       // A busca abre as salas com resultado e, ao limpar, fecha as que ela abriu.
       if (words.length && !group.open) { group.dataset.busca = '1'; group.open = true; } else if (!words.length && group.dataset.busca) { group.open = false; setTimeout(() => delete group.dataset.busca); }
     }
-    info.hidden = !words.length;
+    info.hidden = !words.length && !(room && !found.size);
     info.textContent = `${found.size === 0 ? 'Nenhuma criança encontrada.' : found.size === 1 ? '1 criança encontrada.' : `${found.size} crianças encontradas.`}${offline ? ' Sem conexão: busquei só pelo nome da criança.' : ''}`;
   };
+}
+
+// Botões de sala no topo da tela Crianças. O escolhido continua valendo quando a tela se redesenha.
+let chosenRoom = '';
+export function setupRooms(box, apply) {
+  const buttons = [...box.querySelectorAll('[data-filtro]')];
+  const choose = (room) => {
+    chosenRoom = buttons.some((b) => b.dataset.filtro === room) ? room : '';
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === chosenRoom)));
+    return apply();
+  };
+  buttons.forEach((b) => b.addEventListener('click', () => choose(b.dataset.filtro)));
+  if (chosenRoom) choose(chosenRoom);
 }
 
 // Junta responsáveis e filhos da mesma conta. Quem fez o cadastro vem primeiro; as famílias ficam em ordem alfabética.

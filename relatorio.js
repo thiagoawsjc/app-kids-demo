@@ -8,13 +8,14 @@ const two = (n) => String(n).padStart(2, '0');
 
 // Cada entrada vai para o culto cadastrado; sem culto, para o período daquele dia, para nenhuma presença sumir.
 // O chamado acompanha a última entrada da criança antes dele. `room` devolve a sala da criança.
+// Com `coming`, entram também os cultos que ainda não começaram.
 // Devolve os cultos, do mais novo para o mais antigo: { key, name, when, kids, calls, rooms: [{ name, calls, kids: [{ id, name, visits, calls }] }] }.
-export function sessions({ moves, calls, events, rooms, room, start, end }) {
+export function sessions({ moves, calls, events, rooms, room, start, end, coming }) {
   const list = new Map();
   const dayOf = (at) => { const d = new Date(at - ZONE); return { text: `${WEEK[d.getUTCDay()]}, ${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}`, key: d.toISOString().slice(0, 10), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() }; };
   const ofEvent = (e) => ({ key: e.id, name: e.name, when: `${dayOf(eventStart(e)).text}, ${e.from} às ${e.to}`, at: eventStart(e), kids: new Map() });
   const add = (key, make) => { if (!list.has(key)) list.set(key, make()); return list.get(key); };
-  for (const e of events) if (eventStart(e) >= start && eventStart(e) < end && opens(e) <= Date.now()) add(e.id, () => ofEvent(e));
+  for (const e of events) if (eventStart(e) >= start && eventStart(e) < end && (coming || opens(e) <= Date.now())) add(e.id, () => ofEvent(e));
   const session = (at) => {
     const e = eventOf(at, events);
     if (e) return add(e.id, () => ofEvent(e));

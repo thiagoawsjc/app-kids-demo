@@ -302,3 +302,63 @@ test('só o administrador dá saída sem QR Code, e a saída fica registrada', a
   assert.equal((await fb.getDoc(ana.d('children', 'noa'))).data().inside_at, null);
   await no(leave(admin)); // já saiu
 });
+
+test('só o administrador dá entrada sem QR Code', async () => {
+  const arrive = (u, more = {}) => {
+    const id = `manual-${Math.random()}`;
+    const b = fb.writeBatch(u.db);
+    b.update(u.d('children', 'noa'), { inside_at: fb.serverTimestamp(), last_scan: id });
+    b.set(u.d('pickups', id), { uid: ana.uid, kind: 'entrada', child_id: 'noa', child: 'Noa Lima', person_name: 'Ana Lima', relation: 'Mãe', at: fb.serverTimestamp(), by: u.uid, manual: true, ...more });
+    return b.commit();
+  };
+  await no(arrive(staff));
+  await no(arrive(ana));
+  await no(arrive(admin, { kind: 'retirada' }));
+  await arrive(admin);
+  await no(arrive(admin)); // já está no Kids
+});
+
+test('tipos de professor: a chavinha desligada vale no banco', async () => {
+  const all = { name: 'Professor 1', order: 0, report: true, people: true, qr: true, call: true, room: true };
+  const type = (more) => fb.setDoc(admin.d('config', 'types'), { p1: { ...all, ...more } });
+  const code = token('tipos');
+  const call = () => {
+    const b = fb.writeBatch(staff.db);
+    const data = { uid: ana.uid, child: 'Noa Lima', reason: 'Está chorando', by: staff.uid, by_name: 'Prof', at: fb.serverTimestamp() };
+    const log = `log-${Math.random()}`;
+    b.set(staff.d('calls', 'noa'), { ...data, seen_at: null, log });
+    b.set(staff.d('call_log', log), { ...data, child_id: 'noa', first: false });
+    return b.commit();
+  };
+  await no(fb.setDoc(staff.d('config', 'types'), {}));
+  await fb.setDoc(admin.d('staff', 'equipe@x.com'), { role: 'staff', name: 'Prof', type: 'p1' });
+  await no(fb.setDoc(staff.d('staff', 'equipe@x.com'), { role: 'staff', name: 'Prof' })); // não troca o próprio tipo
+  await fb.getDocs(staff.c('people')); // nenhum tipo salvo ainda: acesso completo
+  await type({});
+  await no(fb.getDoc(ana.d('config', 'types')));
+  await fb.getDoc(staff.d('config', 'types'));
+  for (const path of ['people', 'pickups', 'call_log']) await fb.getDocs(staff.c(path));
+  await fb.updateDoc(staff.d('children', 'noa'), { room: null });
+  await fb.setDoc(ana.d('passes', code), pass(ana.uid, { child_id: 'noa' }));
+  await fb.getDoc(staff.d('passes', code));
+
+  await type({ people: false });
+  await no(fb.getDocs(staff.c('people')));
+  await fb.getDoc(staff.d('people', ana.uid)); // quem chama ou lê o QR Code ainda vê o responsável
+  await type({ people: false, qr: false, call: false });
+  await no(fb.getDoc(staff.d('people', ana.uid)));
+  await no(fb.getDoc(staff.d('passes', code)));
+  await no(call());
+  await type({ report: false });
+  await no(fb.getDocs(staff.c('pickups')));
+  await no(fb.getDocs(staff.c('call_log')));
+  await fb.getDocs(staff.c('children'));
+  await type({ room: false });
+  await no(fb.updateDoc(staff.d('children', 'noa'), { room: 'azul' }));
+  await fb.setDoc(admin.d('config', 'types'), { outro: all }); // tipo que não existe mais: sem acesso
+  await no(fb.getDocs(staff.c('people')));
+  await type({ report: false });
+  await no(fb.getDoc(staff.d('staff', 'admin@x.com')));
+  assert.equal((await fb.getDocs(admin.c('pickups'))).size > 0, true); // o administrador não depende de tipo
+  await fb.setDoc(admin.d('staff', 'equipe@x.com'), { role: 'staff' });
+});

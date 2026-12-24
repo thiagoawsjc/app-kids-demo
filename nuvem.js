@@ -8,15 +8,16 @@ import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readOptions, readPart, readRequired, required, setOptions, withoutPart } from './opcoes.js';
 import { eventList, eventStart, eventOf, opens, presences, readEvent } from './cultos.js';
-import { byFamily, setupFamilies, setupSearch } from './buscar.js';
+import { byFamily, setupFamilies, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
-import { Invalid, listen, photo, qrImage, render, root, setImages, tell } from './tela.js';
+import { Invalid, listen, photo, qrImage, render, unfold, root, setImages, tell } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, period } from './periodo.js';
 import { sessions } from './relatorio.js';
+import { accessOfRole, typeList, withName, withSkills, withoutType } from './acessos.js';
 import { readRoom, roomFor } from './salas.js';
-import { cleanEmail, cleanText, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
+import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
 fb.setLogLevel('error');
 const app = fb.initializeApp(config);
@@ -30,8 +31,17 @@ if (config.emulator) {
 
 const site = `${location.origin}${location.pathname}`;
 const ref = (...path) => fb.doc(db, ...path);
-const get = async (...path) => { const s = await fb.getDoc(ref(...path)); return s.exists() ? { id: s.id, ...s.data() } : null; };
-const list = async (name, ...where) => (await fb.getDocs(fb.query(fb.collection(db, name), ...where))).docs.map((d) => ({ id: d.id, ...d.data() }));
+// Todo nome de pessoa aparece padronizado, mesmo o que foi cadastrado antes. `raw` é o nome como está no banco: as regras comparam com ele.
+const NAMED = ['people', 'children', 'staff', 'pickups', 'calls', 'call_log', 'photos'];
+const tidy = (name, x) => {
+  if (!NAMED.includes(name)) return x;
+  const clean = { ...x, raw: x.name };
+  for (const key of ['name', 'child', 'person_name', 'by_name']) if (x[key]) clean[key] = properName(x[key]);
+  return clean;
+};
+const get = async (...path) => { const s = await fb.getDoc(ref(...path)); return s.exists() ? tidy(path.at(-2), { id: s.id, ...s.data() }) : null; };
+const savedTypes = async () => { const s = await fb.getDoc(ref('config', 'types')); return s.exists() ? s.data() : null; };
+const list = async (name, ...where) => (await fb.getDocs(fb.query(fb.collection(db, name), ...where))).docs.map((d) => tidy(name, { id: d.id, ...d.data() }));
 const mine = (name) => list(name, fb.where('uid', '==', auth.currentUser.uid));
 const myEmail = () => auth.currentUser.email.toLowerCase();
 const count = async (name, ...where) => (await fb.getCount(fb.query(fb.collection(db, name), ...where))).data().count;
@@ -141,10 +151,10 @@ async function passInfo(token, history) {
     return found;
   };
   const [child_old, person_old] = history ? await Promise.all([old(c), old(p)]) : [];
-  return { ...pass, child_old, person_old, used_at: ms(pass.used_at), ...presence(c), child: c.name, birth: c.birth, food: c.food, ...roomOf(c, rooms), child_photo: isImage(c.photo), has_photo: isImage(c.photo),
-    person_photo: isImage(p.photo), person: p.name, relation: p.relation, cpf_mask: p.cpf_mask, can_pickup: p.can_pickup, in_time: pass.expires_at.toMillis() > Date.now() };
+  return { ...pass, child_old, person_old, used_at: ms(pass.used_at), ...presence(c), child: c.name, child_raw: c.raw, birth: c.birth, food: c.food, ...roomOf(c, rooms), child_photo: isImage(c.photo), has_photo: isImage(c.photo),
+    person_photo: isImage(p.photo), person: p.name, person_raw: p.raw, relation: p.relation, cpf_mask: p.cpf_mask, can_pickup: p.can_pickup, in_time: pass.expires_at.toMillis() > Date.now() };
 }
-const pickupsToday = async () => (await list('pickups', fb.where('at', '>=', startOfDay()))).map((k) => ({ ...k, at: k.at.toMillis() })).sort((a, b) => b.at - a.at);
+const pickupsToday = async () => (me.can('report') ? await list('pickups', fb.where('at', '>=', startOfDay())) : []).map((k) => ({ ...k, at: k.at.toMillis() })).sort((a, b) => b.at - a.at);
 
 // ---- Acompanhamento ao vivo ----
 // O plano grátis conta cada documento lido: por isso as telas perguntam só pelo que mudou, e só quando estão visíveis.
@@ -164,6 +174,7 @@ function repeat(seconds, job) {
 // Sala e professor de cada leitura: só são buscados quando alguém abre o movimento do dia.
 const parents = new Map(); // uid da família: nomes para a busca
 const searchBy = (family) => async (ids) => {
+  if (!me.can('people')) return new Map();
   const uids = new Map(ids.map((id) => [id, family(id)]));
   await Promise.all([...new Set(uids.values())].filter((uid) => uid && !parents.has(uid)).map(async (uid) => {
     const people = await list('people', fb.where('uid', '==', uid));
@@ -173,6 +184,7 @@ const searchBy = (family) => async (ids) => {
 };
 // Presenças e chamados de cada criança. O banco só conta, sem baixar os registros.
 async function statsOf(id) {
+  if (!me.can('report')) return { calls: 0 };
   const child = fb.where('child_id', '==', id);
   const calls = await count('call_log', child);
   if (!calls) return { calls };
@@ -181,20 +193,24 @@ async function statsOf(id) {
 }
 const allStats = async (ids) => new Map(await Promise.all(ids.map(async (id) => [id, await statsOf(id)])));
 const times = (k) => ({ ...k, at: ms(k.at) });
+const nameOf = async (uid) => (await get('people', uid).catch(() => null))?.name; // nem todo tipo de professor lê os cadastros
 async function loadMoves(day) {
   const moves = [...day.pickups.values()];
   const missing = (key, map) => [...new Set(moves.map((k) => k[key]))].filter((id) => !map.has(id));
   await Promise.all([
     ...missing('child_id', day.kids).map(async (id) => day.kids.set(id, day.inside.get(id) || await get('children', id))),
-    ...missing('by', day.staff).map(async (id) => day.staff.set(id, (await get('people', id))?.name)),
+    ...missing('by', day.staff).map(async (id) => day.staff.set(id, await nameOf(id))),
   ]);
   day.loaded = true;
 }
 function drawDay(day) {
   const box = root.querySelector('#agora');
   if (!box) return;
+  const data = dayData(day);
+  root.querySelector('#totais')?.replaceChildren(document.createRange().createContextualFragment(String(v.dayFacts(data))));
+  v.todayCounts(data).forEach((text, id) => { const line = root.querySelector(`[data-conta="${CSS.escape(id)}"]`); if (line) line.textContent = text; });
   const draft = document.createElement('template');
-  draft.innerHTML = String(v.daySection(dayData(day)));
+  draft.innerHTML = String(v.daySection(data));
   setImages(draft.content, image);
   box.replaceChildren(draft.content);
   day.search();
@@ -205,6 +221,26 @@ function dayData({ pickups, inside, rooms, calls, stats, open, loaded, kids: kno
   return { openRooms, admin: me?.role === 'admin', events: eventList(brand.events), rooms, open, detail: loaded && { room: (id) => roomOf(known.get(id), rooms).room, staff: (id) => staff.get(id) || 'equipe' }, pickups: [...pickups.values()].map((k) => ({ ...k, at: ms(k.at) })).sort((a, b) => b.at - a.at),
     inside: kids.map((c) => { const call = calls.find((k) => k.id === c.id && ms(k.at) >= ms(c.inside_at)); return { ...c, ...presence(c), ...roomOf(c, rooms), call: call && callTimes(call), stats: stats.get(c.id) }; }) };
 }
+// Os cultos entre dois horários, com as salas, as crianças e os chamados.
+async function sessionsIn(start, end, coming) {
+  const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(start)), fb.where('at', '<', fb.Timestamp.fromMillis(end))];
+  const [moves, calls, rooms] = await Promise.all([list('pickups', ...range), list('call_log', ...range), list('rooms')]);
+  const kids = new Map(await Promise.all([...new Set([...moves, ...calls].map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
+  rooms.sort(byName);
+  return { rooms, list: sessions({ moves: moves.map(times), calls: calls.map(times), events: eventList(brand.events), rooms, room: (key) => roomOf(kids.get(key), rooms).room, start, end, coming }) };
+}
+// Um culto da lista do Resumo só é buscado quando alguém toca nele.
+async function openEvent(box) {
+  const id = box.dataset.culto;
+  const body = box.lastElementChild;
+  const start = Date.parse(`${eventList(brand.events).find((e) => e.id === id).day}T00:00:00-03:00`);
+  try {
+    const { rooms, list: found } = await sessionsIn(start, start + 864e5, true);
+    body.innerHTML = String(v.sessionBody({ session: found.find((s) => s.key === id), rooms, id, admin: me.role === 'admin' }));
+    unfold(body);
+  } catch (e) { body.replaceChildren(explain(e)); }
+}
+const setupDay = () => root.querySelector('#dia').addEventListener('change', (e) => { if (e.target.value) go(e.target.value === today() ? '/equipe' : `/equipe/dia/${e.target.value}`); });
 function watchDay(day) {
   repeat(10, async (current) => {
     const last = [...day.pickups.values()].reduce((a, k) => (k.at.toMillis() > a.toMillis() ? k.at : a), fb.Timestamp.fromDate(startOfDay()));
@@ -221,6 +257,16 @@ function watchDay(day) {
     day.calls = calls;
     if (day.loaded) await loadMoves(day);
     if (current()) drawDay(day);
+  });
+}
+// Para quem não vê o movimento: as crianças de cada sala, conferidas a cada minuto para gastar poucas leituras.
+function watchRooms(day) {
+  repeat(60, async (current) => {
+    const [inside, calls] = await Promise.all([list('children', fb.where('inside_at', '>', halfDay())), openCalls()]);
+    if (!current()) return;
+    day.inside = new Map(inside.map((c) => [c.id, c]));
+    day.calls = calls;
+    drawDay(day);
   });
 }
 const watchCall = (id) => repeat(5, async (current) => {
@@ -286,7 +332,7 @@ const pages = {
     };
   },
   async staff(notice) {
-    const [pickups, inside, rooms, calls] = await Promise.all([list('pickups', fb.where('at', '>=', startOfDay())), list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls()]);
+    const [pickups, inside, rooms, calls] = await Promise.all([me.can('report') ? list('pickups', fb.where('at', '>=', startOfDay())) : [], list('children', fb.where('inside_at', '>', halfDay())), list('rooms'), openCalls()]);
     const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, stats: await allStats(inside.map((c) => c.id)), open: false, kids: new Map(), staff: new Map() };
     return () => {
       show('Resumo', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
@@ -297,11 +343,19 @@ const pages = {
         day.open = e.target.open;
         if (day.open) loadMoves(day).then(() => drawDay(day)).catch((error) => { e.target.querySelector('[role=status]')?.replaceChildren(explain(error)); });
       }, true);
+      root.querySelector('#cultos')?.addEventListener('toggle', (e) => { if (e.target.dataset.culto && e.target.open) openEvent(e.target); }, true);
+      if (me.can('report')) setupDay();
       const family = (id) => (day.inside.get(id) || [...day.pickups.values()].find((k) => k.child_id === id))?.uid;
       day.search = setupSearch(root, searchBy(family));
       root.querySelector('#busca').addEventListener('input', day.search);
-      watchDay(day);
+      (me.can('report') ? watchDay : watchRooms)(day);
     };
+  },
+  async day(date) {
+    const start = Date.parse(`${date}T00:00:00-03:00`);
+    if (!/^20\d\d-\d\d-\d\d$/.test(date || '') || Number.isNaN(start)) return () => problem('Dia não encontrado', 'Confira a data escolhida.');
+    const { rooms, list: found } = await sessionsIn(start, start + 864e5, true);
+    return () => { show('Resumo do dia', v.pastPage({ admin: me.role === 'admin', day: date, list: found, rooms })); setupDay(); };
   },
   camera() {
     return () => {
@@ -321,21 +375,19 @@ const pages = {
       if (now && !now.seen_at) watchCall(id);
     };
   },
-  async exit(id) {
+  async manual(kind, id) {
     const [c, rooms] = await Promise.all([get('children', id), list('rooms')]);
-    if (!c || !presence(c).inside) return () => problem('Esta criança não está no Kids', 'A saída dela já foi feita.');
+    const entry = kind === 'entrada';
+    if (!c || presence(c).inside === entry) return () => (entry && c ? problem('Esta criança já está no Kids', 'A entrada dela já foi feita.') : problem('Esta criança não está no Kids', 'A saída dela já foi feita.'));
     const people = (await list('people', fb.where('uid', '==', c.uid))).filter((p) => p.can_pickup).sort(byName);
-    return () => show('Dar saída', v.exitPage({ child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
+    return () => show(entry ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
   },
   async report(type, back) {
     const kind = TYPES[type] ? type : 'mes';
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period(kind, Date.now(), offset);
-    const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
-    const [moves, calls, rooms] = await Promise.all([list('pickups', ...range), list('call_log', ...range), list('rooms')]);
-    const kids = new Map(await Promise.all([...new Set([...moves, ...calls].map((k) => k.child_id))].map(async (key) => [key, await get('children', key)])));
-    return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, rooms: rooms.sort(byName),
-      list: sessions({ moves: moves.map(times), calls: calls.map(times), events: eventList(brand.events), rooms, room: (key) => roomOf(kids.get(key), rooms).room, start: p.start, end: p.end }) }));
+    const { list: found, rooms } = await sessionsIn(p.start, p.end);
+    return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, rooms, list: found }));
   },
   // Quem chamou, quem foi chamado, quando e a resposta. A resposta fica só no último chamado de cada criança (coleção calls).
   async calls(back, who, notice) {
@@ -377,7 +429,7 @@ const pages = {
     const called = calls.map(times).sort((a, b) => b.at - a.at);
     const all = moves.map(times).sort((a, b) => b.at - a.at);
     const entries = all.filter((k) => k.kind === 'entrada');
-    const names = new Map(await Promise.all([...new Set(all.slice(0, 30).map((k) => k.by))].map(async (uid) => [uid, (await get('people', uid))?.name])));
+    const names = new Map(await Promise.all([...new Set(all.slice(0, 30).map((k) => k.by))].map(async (uid) => [uid, await nameOf(uid)])));
     const stats = { calls: calls.length, first: calls.filter((k) => k.first).length, visits: entries.length };
     return () => show('Histórico', v.historyPage({ admin: me.role === 'admin', type: kind, child: { ...remember([c])[0], ...roomOf(c, rooms), stats }, rows: byPeriod(kind, entries, called), called, notice, moves: all, staff: (uid) => names.get(uid) || 'equipe' }));
   },
@@ -404,23 +456,32 @@ const pages = {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
     const stats = await allStats(children.map((c) => c.id));
     const family = (id) => children.find((c) => c.id === id)?.uid;
-    return () => { show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, room_id: c.room, ...roomOf(c, rooms), stats: stats.get(c.id) })), rooms: rooms.sort(byName) }));
-      root.querySelector('#busca')?.addEventListener('input', setupSearch(root, searchBy(family))); };
+    return () => { show('Crianças', v.childrenPage({ admin: me.role === 'admin', notice, children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), room_id: c.room, ...roomOf(c, rooms), stats: stats.get(c.id) })), rooms: rooms.sort(byName) }));
+      if (!children.length) return;
+      const apply = setupSearch(root, searchBy(family));
+      root.querySelector('#busca').addEventListener('input', apply);
+      setupRooms(root, apply); };
   },
   settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
   look(notice) { return () => show('Aparência', v.lookPage({ settings: settings(), notice })); },
   phrases(notice, open) { return () => show('Frases', v.phrasesPage({ notice, open })); },
   async member(email) {
-    if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({}));
+    const types = typeList(await savedTypes());
+    if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({ types }));
     const m = email !== myEmail() && await get('staff', email);
     if (!m) return () => problem('Pessoa não encontrada', 'Ela pode ter saído da equipe. Abra o Gerenciamento de novo.');
-    return () => show('Editar pessoa', v.memberPage({ member: { ...m, email } }));
+    return () => show('Editar pessoa', v.memberPage({ types, member: { ...m, email } }));
+  },
+  async type(id) {
+    if (id === 'novo') return () => show('Novo tipo de professor', v.typePage({}));
+    const type = typeList(await savedTypes()).find((x) => x.id === id);
+    return () => (type ? show('Mudar o nome', v.typePage({ type })) : problem('Tipo não encontrado', 'Ele pode ter sido removido.'));
   },
   async manage(notice) {
-    const staff = await list('staff');
+    const [staff, types] = await Promise.all([list('staff'), savedTypes()]);
     const mail = myEmail();
     const accesses = new Map(await Promise.all(staff.map(async (m) => [m.id, await accessOf(m.id)])));
-    return () => show('Equipe', v.managePage({ me: mail, notice,
+    return () => show('Equipe', v.managePage({ me: mail, notice, types: typeList(types),
       staff: staff.map((m) => ({ ...m, email: m.id, access: accesses.get(m.id), name: m.id === mail ? me.self?.name : m.name })).sort((a, b) => (b.id === mail) - (a.id === mail) || a.role.localeCompare(b.role) || a.id.localeCompare(b.id)) }));
   },
   async photos(notice, size) {
@@ -465,7 +526,9 @@ async function route(path, notice) {
   if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
   if (!me) {
     const [self, staff, children] = await Promise.all([get('people', user.uid), get('staff', myEmail()), mine('children')]);
-    me = { self, role: staff?.role, parent: children.length > 0 };
+    const types = staff?.role === 'staff' && staff.type ? await savedTypes() : null;
+    me = { self, role: staff?.role, parent: children.length > 0, can: accessOfRole(staff?.role, staff?.type, types) };
+    v.setAccess(me.can);
     push.sync().catch(() => {});
   }
   if (expired()) { await endDay(); return () => {}; }
@@ -473,6 +536,8 @@ async function route(path, notice) {
   if (me.self) await checkBell();
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
+    const need = { ler: 'qr', camera: 'qr', chamar: 'call', relatorio: 'report', calendario: 'report', culto: 'report', historico: 'report', dia: 'report' }[b];
+    if (need && !me.can(need)) return () => problem('Sem acesso a esta tela', 'Peça para um administrador liberar em Gerenciar, na aba Equipe.');
     if (b === 'ler') return pages.scan(c);
     if (b === 'criancas') return pages.children(notice);
     if (b === 'salas' && me.role === 'admin') return pages.rooms(notice);
@@ -484,12 +549,14 @@ async function route(path, notice) {
     if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
     if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d, notice);
     if (b === 'camera') return pages.camera();
+    if (b === 'dia') return pages.day(c);
     if (b === 'calendario') return pages.calendar(c);
     if (b === 'culto' && (me.role === 'admin' || (c !== 'novo' && !d))) return pages.event(c, d, notice);
     if (b === 'relatorio') return pages.report(c, d);
     if (b === 'historico') return pages.history(c, d, notice);
     if (b === 'chamar') return pages.call(c);
-    if (b === 'saida' && me.role === 'admin') return pages.exit(c);
+    if ((b === 'entrada' || b === 'saida') && me.role === 'admin') return pages.manual(b === 'saida' ? 'retirada' : b, c);
+    if (b === 'tipo' && me.role === 'admin') return pages.type(c);
     if (b === 'gerenciar' && me.role === 'admin') return pages.manage(notice);
     if (b === 'fotos' && me.role === 'admin') return pages.photos(notice, c);
     if (b === 'sala' && me.role === 'admin') return pages.room(c);
@@ -531,13 +598,13 @@ function keepPhoto(batch, kind, id, old, x) {
   if (old?.photo_log) x.photo_log = old.photo_log;
   if (!old?.photo || old.photo === x.photo) return;
   x.photo_log = newId();
-  batch.set(ref('photos', x.photo_log), { uid: old.uid, kind, owner_id: id, name: old.name, photo: old.photo, at: fb.serverTimestamp(), prev: old.photo_log || null });
+  batch.set(ref('photos', x.photo_log), { uid: old.uid, kind, owner_id: id, name: old.raw, photo: old.photo, at: fb.serverTimestamp(), prev: old.photo_log || null });
 }
 async function savePerson(f, key) {
   const uid = auth.currentUser.uid;
   const self = key === 'eu';
   const cpf = digits(f.cpf);
-  const p = { uid, is_self: self, name: cleanText(f.name), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), can_pickup: self || f.can_pickup === '1' };
+  const p = { uid, is_self: self, name: properName(cleanText(f.name)), relation: f.relation, whatsapp: parseWhatsapp(f.whatsapp), can_pickup: self || f.can_pickup === '1' };
   const old = self ? me.self : key !== 'novo' && await get('people', key);
   try {
     p.photo = await chosen(f, old);
@@ -561,7 +628,7 @@ async function savePerson(f, key) {
 }
 async function saveChild(f, key) {
   const secret = { cpf: digits(f.cpf), rg: cleanText(f.rg, 20) };
-  const c = { name: cleanText(f.name), birth: f.birth, food: cleanText(f.food, 200) };
+  const c = { name: properName(cleanText(f.name)), birth: f.birth, food: cleanText(f.food, 200) };
   const old = key !== 'novo' && await get('children', key);
   try {
     c.photo = await chosen(f, old);
@@ -598,24 +665,25 @@ async function confirmScan(token) {
   const batch = fb.writeBatch(db);
   batch.update(ref('passes', token), { used_at: fb.serverTimestamp(), used_by: by });
   batch.update(ref('children', p.child_id), { inside_at: p.kind === 'entrada' ? fb.serverTimestamp() : null, last_scan: token });
-  batch.set(ref('pickups', token), { uid: p.uid, kind: p.kind, child_id: p.child_id, child: p.child, person_name: p.person, relation: p.relation, at: fb.serverTimestamp(), by });
+  batch.set(ref('pickups', token), { uid: p.uid, kind: p.kind, child_id: p.child_id, child: p.child_raw, person_name: p.person_raw, relation: p.relation, at: fb.serverTimestamp(), by });
   try { await batch.commit(); } catch (e) {
     if (e.code === 'permission-denied') return open(); // outra pessoa da equipe confirmou antes: a tela mostra o motivo
     throw e;
   }
   return go('/equipe', p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
 }
-// Saída sem QR Code, só do administrador. O registro diz que foi manual e quem liberou.
-async function confirmExit(id, person) {
+// Entrada ou saída sem QR Code, só do administrador. O registro diz que foi manual e quem liberou.
+async function confirmManual(kind, id, person) {
+  const entry = kind === 'entrada';
   const [c, p] = await Promise.all([get('children', id), person !== 'outra' && get('people', person)]);
-  if (!c || !presence(c).inside) return open();
-  if (person !== 'outra' && p?.uid !== c.uid) throw new Invalid('Escolha quem levou a criança.');
+  if (!c || presence(c).inside === entry) return open();
+  if (person !== 'outra' && p?.uid !== c.uid) throw new Invalid('Escolha a pessoa que está com a criança.');
   const log = newId();
   const batch = fb.writeBatch(db);
-  batch.update(ref('children', id), { inside_at: null, last_scan: log });
-  batch.set(ref('pickups', log), { uid: c.uid, kind: 'retirada', child_id: id, child: c.name, person_name: p ? p.name : v.NOT_TOLD, relation: p ? p.relation : '', at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
+  batch.update(ref('children', id), { inside_at: entry ? fb.serverTimestamp() : null, last_scan: log });
+  batch.set(ref('pickups', log), { uid: c.uid, kind, child_id: id, child: c.raw, person_name: p ? p.name : v.NOT_TOLD, relation: p ? p.relation : '', at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
   await batch.commit();
-  return go('/equipe', `Saída de ${c.name} registrada.`);
+  return go('/equipe', `${entry ? 'Entrada' : 'Saída'} de ${c.name} registrada.`);
 }
 // Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
 async function erase(name, id) {
@@ -733,7 +801,7 @@ async function submit(path, f) {
     else if (a === 'filhos' && c === 'excluir') { await eraseHistory((x) => x.child_id === b); await erase('children', b); go('/', 'Cadastro da criança excluído.'); }
     else if (a === 'filhos') await saveChild(f, b);
     else if (b === 'confirmar') await confirmScan(c);
-    else if (b === 'saida') await confirmExit(c, f.person);
+    else if (b === 'entrada' || b === 'saida') await confirmManual(b === 'saida' ? 'retirada' : b, c, f.person);
     else if (b === 'salas') {
       if (d === 'excluir') {
         if ((await list('children', fb.where('room', '==', c))).length) throw new Invalid('Ainda há crianças nesta sala. Mude a sala delas primeiro.');
@@ -752,7 +820,7 @@ async function submit(path, f) {
       const detail = cleanText(f.detail, 200);
       const before = await get('calls', c);
       const log = newId();
-      const call = { uid: child.uid, child: child.name, reason: detail ? `${f.reason}. ${detail}` : f.reason, by: auth.currentUser.uid, by_name: me.self?.name || 'Equipe', at: fb.serverTimestamp() };
+      const call = { uid: child.uid, child: child.raw, reason: detail ? `${f.reason}. ${detail}` : f.reason, by: auth.currentUser.uid, by_name: me.self?.name || 'Equipe', at: fb.serverTimestamp() };
       const batch = fb.writeBatch(db);
       batch.set(ref('calls', c), { ...call, seen_at: null, log });
       batch.set(ref('call_log', log), { ...call, child_id: c, first: !before || ms(before.at) < ms(child.inside_at) });
@@ -766,15 +834,23 @@ async function submit(path, f) {
       if (email === myEmail()) throw new Invalid('Você não pode mudar o seu próprio acesso.');
       if (c === 'excluir') await fb.deleteDoc(ref('staff', email));
       else {
-        const name = cleanText(f.name);
+        const name = properName(cleanText(f.name));
         if (!name) throw new Invalid('Digite o nome.');
         if (email !== f.old && await get('staff', email)) throw new Invalid('Este e-mail já está na equipe.');
         const batch = fb.writeBatch(db);
-        batch.set(ref('staff', email), { role: f.role === 'admin' ? 'admin' : 'staff', name });
+        batch.set(ref('staff', email), f.role === 'admin' ? { role: 'admin', name } : { role: 'staff', name, ...(f.type && { type: f.type }) });
         if (f.old && f.old !== email) batch.delete(ref('staff', f.old));
         await batch.commit();
       }
       go('/equipe/gerenciar', c === 'excluir' ? 'Pessoa removida da equipe.' : c === 'editar' ? 'Dados salvos.' : 'Pessoa adicionada à equipe.');
+    } else if (b === 'tipos') {
+      const saved = await savedTypes();
+      if (d === 'excluir' && (await list('staff')).some((m) => m.type === c)) throw new Invalid('Ainda há pessoas com este tipo. Troque o tipo delas antes.');
+      const renamed = (!c || d === 'nome') && withName(saved, c, f.name, newId());
+      if (renamed?.problem) throw new Invalid(renamed.problem);
+      const types = d === 'excluir' ? withoutType(saved, c) : renamed ? renamed.data : withSkills(saved, c, f);
+      await fb.setDoc(ref('config', 'types'), types);
+      go('/equipe/gerenciar', d === 'excluir' ? 'Tipo removido.' : renamed ? 'Tipo salvo.' : `Acesso de ${types[c].name} salvo.`);
     } else if (b === 'chamados') {
       await fb.deleteDoc(ref('call_log', c));
       go(location.hash.slice(1), 'Chamado excluído.'); // continua na mesma tela
@@ -815,4 +891,4 @@ document.addEventListener('visibilitychange', () => {
   else if (/^#?\/?$|^#\/passe\//.test(location.hash)) open(); // a equipe pode ter lido o QR Code enquanto o app estava fechado
 });
 try { await loadBrand(); } catch (e) { explain(e); }
-fb.onAuthStateChanged(auth, () => { me = null; kidsInside = false; document.querySelector('dialog.call')?.remove(); open(); });
+fb.onAuthStateChanged(auth, () => { me = null; v.setAccess(() => true); kidsInside = false; document.querySelector('dialog.call')?.remove(); open(); });
