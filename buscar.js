@@ -33,7 +33,7 @@ export function setupSearch(box, lookup) {
 // Junta responsáveis e filhos da mesma conta. Quem fez o cadastro vem primeiro; as famílias ficam em ordem alfabética.
 export function byFamily(people, children) {
   const families = new Map();
-  const of = (uid) => families.get(uid) || families.set(uid, { people: [], children: [] }).get(uid);
+  const of = (uid) => families.get(uid) || families.set(uid, { uid, people: [], children: [] }).get(uid);
   people.forEach((p) => of(p.uid).people.push(p));
   children.forEach((c) => of(c.uid).children.push(c));
   const name = (f) => (f.people[0] || f.children[0]).name;
@@ -43,11 +43,15 @@ export function byFamily(people, children) {
 }
 export function setupFamilies(box) {
   const info = box.querySelector('#achados-pais');
-  box.querySelector('#busca-pais')?.addEventListener('input', (e) => {
-    const words = plain(e.target.value).split(/\s+/).filter(Boolean);
+  const input = box.querySelector('#busca-pais');
+  const missing = box.querySelector('#sem-aviso');
+  const apply = () => {
+    const words = plain(input.value).split(/\s+/).filter(Boolean);
     let found = 0;
-    for (const card of box.querySelectorAll('[data-familia]')) { card.hidden = !words.every((w) => plain(card.dataset.familia).includes(w)); if (!card.hidden) found += 1; }
-    info.hidden = !words.length;
+    for (const card of box.querySelectorAll('[data-familia]')) { card.hidden = (missing.checked && card.dataset.aviso === 'sim') || !words.every((w) => plain(card.dataset.familia).includes(w)); if (!card.hidden) found += 1; }
+    info.hidden = !words.length && !missing.checked;
     info.textContent = found === 0 ? 'Nenhuma família encontrada.' : found === 1 ? '1 família encontrada.' : `${found} famílias encontradas.`;
-  });
+  };
+  input?.addEventListener('input', apply);
+  missing?.addEventListener('change', apply);
 }

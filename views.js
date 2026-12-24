@@ -221,10 +221,10 @@ export const dayPage = ({ admin, notice, ...day }) => html`<main>${staffNav(admi
 
 export const callState = (call) => (call.seen_at ? `O responsável respondeu às ${time(call.seen_at)}: está a caminho.` : `Aviso enviado no app às ${time(call.at)}. Ainda sem resposta.`);
 // No computador abre direto o WhatsApp Web; no celular, o aplicativo. Quem envia é a pessoa da equipe, pelo WhatsApp dela.
-function whatsappButton(phone, text) {
+function whatsappButton(phone, text, label) {
   const mobile = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
   const href = mobile ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : `https://web.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(text)}`;
-  return html`<a class="btn" target="_blank" rel="noopener" href="${href}">${mobile ? 'Abrir WhatsApp com a mensagem pronta' : 'Abrir WhatsApp Web com a mensagem pronta'}</a>`;
+  return html`<a class="btn" target="_blank" rel="noopener" href="${href}">${label || (mobile ? 'Abrir WhatsApp com a mensagem pronta' : 'Abrir WhatsApp Web com a mensagem pronta')}</a>`;
 }
 
 export const callPage = ({ admin, child: c, person: p, call, church, message, sent }) => html`<main>${staffNav(admin, 'now')}${heading('Chamar responsável', '/equipe')}${error(message)}
@@ -262,10 +262,12 @@ ${children.map((c) => html`<section class="card" data-child="${c.id}" data-name=
 ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p>`}</main>`;
 
 // Uma família por cartão: quem fez o cadastro, os outros responsáveis e, abaixo, os filhos.
-export const parentsPage = ({ families }) => html`<main>${manageTop(true, 'pais')}
-<h2>Pais cadastrados: ${families.length}</h2>${families.length > 0 && html`<label>Buscar<input type="search" id="busca-pais" placeholder="Nome dos pais ou da criança" autocomplete="off"></label><p class="soft" id="achados-pais" role="status" hidden></p>`}
-${families.map(({ people, children }) => html`<section class="card" data-familia="${[...people, ...children].map((x) => x.name).join(' ')}">
-${people.map((p) => html`<div class="row">${pic('pessoa', p, p.is_self ? 'pic' : 'pic s')}<div class="grow">${p.is_self ? html`<h3>${p.name}</h3>` : html`<strong>${p.name}</strong>`}<p class="soft">${p.relation}${p.whatsapp && `, ${formatWhatsapp(p.whatsapp)}`}</p></div></div>`)}
+// O aviso é do aparelho de quem fez o cadastro. Sem ele ativo, a equipe pode cobrar pelo WhatsApp.
+const alertTag = (on) => html`<span class="tag ${on ? 'yes' : 'call'}">${on ? 'Aviso ativo' : 'Sem aviso'}</span>`;
+export const parentsPage = ({ families, alerts, church, link }) => html`<main>${manageTop(true, 'pais')}
+<h2>Pais cadastrados: ${families.length}</h2>${families.length > 0 && html`<p class="soft">Com aviso ativo: ${families.filter((f) => alerts.has(f.uid)).length} de ${families.length}</p>`}${families.length > 0 && html`<label>Buscar<input type="search" id="busca-pais" placeholder="Nome dos pais ou da criança" autocomplete="off"></label><label class="check"><input type="checkbox" id="sem-aviso"><span>Mostrar só quem está sem aviso</span></label><p class="soft" id="achados-pais" role="status" hidden></p>`}
+${families.map(({ uid, people, children }) => html`<section class="card" data-aviso="${alerts.has(uid) ? 'sim' : 'nao'}" data-familia="${[...people, ...children].map((x) => x.name).join(' ')}">
+${people.map((p) => html`<div class="row">${pic('pessoa', p, p.is_self ? 'pic' : 'pic s')}<div class="grow">${p.is_self ? html`<h3>${p.name}</h3>` : html`<strong>${p.name}</strong>`}<p class="soft">${p.relation}${p.whatsapp && html`<br><span class="phone">${formatWhatsapp(p.whatsapp)}</span>`}</p></div>${p.is_self && alertTag(alerts.has(uid))}</div>${p.is_self && p.whatsapp && !alerts.has(uid) && whatsappButton(p.whatsapp, t('cobrar_aviso', { responsavel: p.name.split(' ')[0], igreja: church, link }), 'Pedir para ativar pelo WhatsApp')}`)}
 <div class="kids"><strong>${children.length ? children.length === 1 ? '1 filho cadastrado' : `${children.length} filhos cadastrados` : 'Nenhum filho cadastrado'}</strong>${children.map((c) => html`<a class="row" href="/equipe/historico/${c.id}">${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><span class="soft">${ageText(c.birth)}</span></span></a>`)}</div></section>`)}
 ${!families.length && html`<p class="soft">Nenhum responsável cadastrado ainda.</p>`}</main>`;
 

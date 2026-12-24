@@ -8,6 +8,9 @@ export const PHRASES = [
       '{responsavel}, por favor venha ao Kids. Criança: {crianca}. Local: {sala}. Motivo: {motivo}.',
       'A paz, {responsavel}! Aqui é {equipe}, do Kids da {igreja}. Está tudo sob cuidado, mas {crianca} precisa de você. Motivo: {motivo}. Esperamos você na {sala}.',
     ] }],
+    cobrar_aviso: ['Mensagem para ativar os avisos', 'Olá, {responsavel}! Aqui é do Kids ({igreja}). Falta ativar os avisos no seu celular, para chamarmos você se seu filho precisar. Abra o app e toque no sininho amarelo: {link}', { ideas: [
+      'Oi, {responsavel}! Para avisarmos você durante o culto, ative os avisos do Kids: abra o app e toque no sininho amarelo. {link}',
+    ] }],
     chamado_titulo: ['Título do aviso no app', 'O Kids está chamando você', { ideas: ['Precisamos de você no Kids', 'Seu filho precisa de você', 'Por favor, venha ao Kids'] }],
     chamado_por: ['Quem chamou, no aviso do app', 'Chamado por {equipe} às {hora}.'],
     chamado_botao: ['Botão de resposta dos pais', 'Estou indo', { ideas: ['Já vou', 'Recebi, estou a caminho'] }],

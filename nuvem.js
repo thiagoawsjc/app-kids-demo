@@ -378,8 +378,8 @@ const pages = {
     return () => show('Salas', v.roomsPage({ notice, children: children.map((c) => roomOf(c, rooms)), rooms: rooms.sort(byName) }));
   },
   async parents() {
-    const [people, children] = await Promise.all([list('people'), list('children')]);
-    return () => { show('Pais', v.parentsPage({ families: byFamily(remember(people), remember(children)) })); setupFamilies(root); };
+    const [people, children, devices] = await Promise.all([list('people'), list('children'), list('devices')]);
+    return () => { show('Pais', v.parentsPage({ alerts: new Set(devices.map((x) => x.uid)), church: brand.church_name, link: site, families: byFamily(remember(people), remember(children)) })); setupFamilies(root); };
   },
   async children(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);

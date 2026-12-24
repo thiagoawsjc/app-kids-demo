@@ -16,7 +16,19 @@ export function setupPush(server, { save, remove, called }) {
   }
   const current = async () => supported && (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   const name = async (endpoint) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const store = async (sub) => save(await name(sub.endpoint), sub.endpoint);
+  const DEVICE = 'kids-aparelho'; // nome deste aparelho em `devices`, para apagar o endereço que deixou de valer
+  const forget = async (except) => {
+    const old = localStorage.getItem(DEVICE);
+    if (!old || old === except) return;
+    await remove(old).catch(() => {});
+    localStorage.removeItem(DEVICE);
+  };
+  const store = async (sub) => {
+    const id = await name(sub.endpoint);
+    await save(id, sub.endpoint);
+    await forget(id);
+    localStorage.setItem(DEVICE, id);
+  };
   async function subscribe() {
     const { publica } = await (await fetch(`${server}/chave`)).json();
     const registration = await navigator.serviceWorker.ready;
@@ -24,7 +36,8 @@ export function setupPush(server, { save, remove, called }) {
   }
   // Garante que o aparelho está ligado e no nome de quem entrou agora. Sair da conta desliga; quem já deu a permissão não precisa pedir de novo.
   async function check() {
-    if (!supported || Notification.permission !== 'granted') return;
+    if (!supported) return;
+    if (Notification.permission !== 'granted') { await forget(); return; } // a pessoa desligou nas configurações do celular
     const sub = await current();
     if (!sub) { await subscribe(); return; }
     try { await store(sub); } catch (e) {
@@ -54,7 +67,7 @@ export function setupPush(server, { save, remove, called }) {
     async stop() {
       const sub = await current();
       if (!sub) return;
-      try { await remove(await name(sub.endpoint)); } finally { await sub.unsubscribe(); }
+      try { await remove(await name(sub.endpoint)); localStorage.removeItem(DEVICE); } finally { await sub.unsubscribe(); }
     },
     async send(child, token) {
       const r = await fetch(`${server}/chamar`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ child }) });
