@@ -8,6 +8,7 @@ import { GROUPS, agesText, roomIcon } from './salas.js';
 import { MAX, PHRASES, isChanged, phrase, t, wordsOf } from './textos.js';
 import { callsByEvent, sessions } from './relatorio.js';
 import { LEVELS, THEMES, options, required } from './opcoes.js';
+import { POLICY, VERSION, acceptPolicy, readPolicy } from './politica.js';
 import { ageText, cleanText, formatCpf, formatWhatsapp, maskCpf, properName, realFood, today } from './validate.js';
 
 export const time = (d) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
@@ -116,7 +117,7 @@ const photoField = (row, text, key) => html`<div class="crop" data-photo="${row?
 <div class="tools" hidden><p class="soft center">Arraste a foto para centralizar o rosto no círculo.</p><label>Zoom<input type="range" min="1" max="4" step="0.01" value="1"></label></div>
 <button class="alt adjust" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
 
-export const personPage = ({ person: p = {}, self, message, action, id }) => html`<main>
+export const personPage = ({ person: p = {}, self, message, action, id, accept }) => html`<main>
 <div>${heading(self ? t('pessoa_eu') : id ? 'Editar responsável' : p.relation === 'Mãe' ? 'Cadastrar a mãe' : t('pessoa_novo'), '/')}<p class="soft">${self ? t('pessoa_eu_texto') : t('pessoa_texto')}</p></div>${error(message)}
 <form method="post" action="${action}" enctype="multipart/form-data">
 <label>${t('campo_nome')}<input name="name" value="${p.name}" maxlength="120" required></label>
@@ -125,6 +126,7 @@ export const personPage = ({ person: p = {}, self, message, action, id }) => htm
 <label>CPF${free('person_cpf')}<input name="cpf" inputmode="numeric" value="${p.cpf}" placeholder="000.000.000-00" ${must('person_cpf')}></label></div>
 ${photoField(p, t('foto_pessoa'), 'person_photo')}
 ${!self && html`<label class="check"><input type="checkbox" name="can_pickup" value="1" ${p.can_pickup === false ? '' : html`checked`}><span>${t('pessoa_retira')}</span></label>`}
+${accept && acceptPolicy}
 <button>Salvar</button></form>
 ${self && !id && html`<form method="post" action="/sair"><button class="link">Sair</button></form>`}
 ${id && !self && html`<form method="post" action="/responsaveis/${id}/excluir" data-confirm="Excluir este responsável?"><button class="link bad">Excluir responsável</button></form>`}
@@ -138,12 +140,14 @@ export const childPage = ({ child: c = {}, message, action, id }) => html`<main>
 ${options().rg ? html`<label>${required('rg') ? 'RG' : 'RG (se tiver)'}<input name="rg" value="${c.rg}" maxlength="20" ${must('rg')}></label>` : html`<input type="hidden" name="rg" value="${c.rg}">`}</div>
 <label>${t('crianca_restricao')}<small>${required('food') ? 'Se não tiver, escreva: não tem.' : t('crianca_restricao_dica')}</small><input name="food" value="${c.food}" maxlength="200" ${must('food')}></label>
 ${photoField(c, t('foto_crianca'), 'child_photo')}
-${!id && html`<label class="check"><input type="checkbox" name="consent" value="1" required><span>${t('autorizacao')}</span></label>`}
+${!id && html`<label class="check"><input type="checkbox" name="consent" value="1" required><span>${t('autorizacao')}</span></label>${POLICY && readPolicy}`}
 <button>Salvar</button></form>
 ${id && html`<form method="post" action="/filhos/${id}/excluir" data-confirm="Excluir o cadastro desta criança?"><button class="link bad">Excluir criança</button></form>`}</main>`;
 
+const pushSwitch = (on) => html`<form method="post" action="/avisos"><input type="hidden" name="desligar" value="${on ? '1' : ''}"><button class="push-switch ${on ? 'on' : ''}" role="switch" aria-checked="${String(on)}"><span class="grow"><strong>${t(on ? 'avisos_neste' : 'avisos_titulo')}</strong><small>${t(on ? 'avisos_desligar' : 'avisos_texto')}</small></span><i></i></button></form>`;
 const pushCard = (state) => ({
-  desligado: html`<form method="post" action="/avisos" class="card"><p><strong>${t('avisos_titulo')}</strong><br><span class="soft">${t('avisos_texto')}</span></p><button>${t('avisos_botao')}</button></form>`,
+  ligado: pushSwitch(true),
+  desligado: pushSwitch(false),
   bloqueado: html`<p class="msg warn">${t('avisos_bloqueado')}</p>`,
   instalar: html`<p class="msg warn">${t('avisos_iphone')}</p>`,
 })[state];
@@ -387,11 +391,16 @@ ${!children.length && html`<p class="soft">Nenhuma criança cadastrada ainda.</p
 // Uma família por cartão: quem fez o cadastro, os outros responsáveis e, abaixo, os filhos.
 // O aviso é do aparelho de quem fez o cadastro. Sem ele ativo, a equipe pode cobrar pelo WhatsApp.
 const alertTag = (on) => html`<span class="tag ${on ? 'yes' : 'call'}">${on ? 'Aviso ativo' : 'Sem aviso'}</span>`;
-export const parentsPage = ({ families, alerts, church, link }) => html`<main>${manageTop(true, 'pais')}
+// Quem aceitou a política de privacidade, e qual versão. `consents` traz o último aceite de cada conta.
+const policyLine = (c) => html`<p class="${c?.version === VERSION ? 'soft' : 'late'}">${!c ? 'Ainda não aceitou a política de privacidade' : `Política de privacidade aceita em ${new Date(c.at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}${c.version === VERSION ? '' : ', versão antiga'}`}</p>`;
+// O nome completo cabe em uma linha: quanto mais comprido, menor a letra.
+const oneLine = (name) => html`<strong class="one-line${name.length > 34 ? ' xs' : name.length > 28 ? ' s' : ''}" title="${name}">${name}</strong>`;
+export const parentsPage = ({ families, alerts, consents = new Map(), church, link }) => html`<main>${manageTop(true, 'pais')}
 <h2>Pais cadastrados: ${families.length}</h2>${families.length > 0 && html`<p class="soft">Com aviso ativo: ${families.filter((f) => alerts.has(f.uid)).length} de ${families.length}</p>`}${families.length > 0 && html`<label>Buscar<input type="search" id="busca-pais" placeholder="Nome dos pais ou da criança" autocomplete="off"></label><label class="check"><input type="checkbox" id="sem-aviso"><span>Mostrar só quem está sem aviso</span></label><p class="soft" id="achados-pais" role="status" hidden></p>`}
-${families.map(({ uid, people, children }) => html`<section class="card" data-aviso="${alerts.has(uid) ? 'sim' : 'nao'}" data-familia="${[...people, ...children].map((x) => x.name).join(' ')}">
-${people.map((p) => html`<div class="row">${pic('pessoa', p, p.is_self ? 'pic' : 'pic s')}<div class="grow">${p.is_self ? html`<h3>${p.name}</h3>` : html`<strong>${p.name}</strong>`}<p class="soft">${p.relation}${p.whatsapp && html`<br><span class="phone">${formatWhatsapp(p.whatsapp)}</span>`}</p></div>${p.is_self && alertTag(alerts.has(uid))}</div>${p.is_self && p.whatsapp && !alerts.has(uid) && whatsappButton(p.whatsapp, t('cobrar_aviso', { responsavel: p.name.split(' ')[0], igreja: church, link }), 'Pedir para ativar pelo WhatsApp')}`)}
-<div class="kids"><strong>${children.length ? children.length === 1 ? '1 filho cadastrado' : `${children.length} filhos cadastrados` : 'Nenhum filho cadastrado'}</strong>${children.map((c) => html`<a class="row" href="/equipe/historico/${c.id}">${pic('crianca', c)}<span class="grow"><strong>${c.name}</strong><br><span class="soft">${ageText(c.birth)}</span></span></a>`)}</div></section>`)}
+${families.map(({ uid, people, children }) => html`<section class="card family" data-aviso="${alerts.has(uid) ? 'sim' : 'nao'}" data-familia="${[...people, ...children].map((x) => x.name).join(' ')}">
+${people.map((p) => html`<div class="row">${pic('pessoa', p)}<div class="grow">${oneLine(p.name)}<div class="under"><p class="soft">${p.relation}${p.whatsapp && html`, <span class="phone">${formatWhatsapp(p.whatsapp)}</span>`}</p>${p.is_self && (alerts.has(uid) || !p.whatsapp ? alertTag(alerts.has(uid)) : whatsappButton(p.whatsapp, t('cobrar_aviso', { responsavel: p.name.split(' ')[0], igreja: church, link }), 'Pedir aviso'))}</div></div></div>`)}
+${children.map((c) => html`<a class="row kid-line" href="/equipe/historico/${c.id}">${pic('crianca', c)}<span class="grow">${oneLine(c.name)}<small class="soft">${ageText(c.birth)}</small></span></a>`)}${!children.length && html`<p class="soft">Nenhum filho cadastrado</p>`}
+${POLICY && policyLine(consents.get(uid))}</section>`)}
 ${!families.length && html`<p class="soft">Nenhum responsável cadastrado ainda.</p>`}</main>`;
 
 const area = (name, value, rows, extra = '') => html`<textarea name="${name}" rows="${rows}" ${extra}>${value}</textarea>`;
@@ -401,6 +410,8 @@ export const settingsPage = ({ settings: s, message, notice }) => {
 <form method="post" action="/equipe/ajustes"><label>Nome que aparece no app<input name="church_name" value="${s.church_name}" maxlength="60" required></label>
 <label>Motivos para chamar os pais<small>Um em cada linha.</small>${area('reasons', o.reasons.join('\n'), Math.max(4, o.reasons.length + 1), html`required`)}</label>
 <label>Parentescos<small>Um em cada linha.</small>${area('relations', o.relations.join('\n'), Math.max(4, o.relations.length + 1), html`required`)}</label>
+${POLICY && html`<label>Nome oficial da igreja<small>Este e os dois campos abaixo aparecem na política de privacidade.</small><input name="owner" value="${o.owner}" maxlength="120"></label>
+<div class="two"><label>CNPJ<input name="cnpj" value="${o.cnpj}" maxlength="18" placeholder="00.000.000/0000-00"></label><label>E-mail para as famílias<input type="email" name="contact" value="${o.contact}" maxlength="120"></label></div>`}
 <button>Salvar</button></form>
 <h2>Também dá para editar</h2><ul class="rooms">${[['salas', 'Salas e idades'], ['cadastro', 'Campos obrigatórios do cadastro'], ['gerenciar', 'Equipe e acessos'], ['frases', 'Frases e mensagens'], ['aparencia', 'Logotipo, fundo e cores']].map(([key, text]) => html`<li><a href="/equipe/${key}">${text}</a></li>`)}</ul></main>`;
 };

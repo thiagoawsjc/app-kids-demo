@@ -17,6 +17,7 @@ export function setupPush(server, { save, remove, called }) {
   const current = async () => supported && (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   const name = async (endpoint) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const DEVICE = 'kids-aparelho'; // nome deste aparelho em `devices`, para apagar o endereço que deixou de valer
+  const OFF = 'kids-avisos-desligados'; // a pessoa desligou aqui no app: não liga de novo sozinho
   const forget = async (except) => {
     const old = localStorage.getItem(DEVICE);
     if (!old || old === except) return;
@@ -36,7 +37,7 @@ export function setupPush(server, { save, remove, called }) {
   }
   // Garante que o aparelho está ligado e no nome de quem entrou agora. Sair da conta desliga; quem já deu a permissão não precisa pedir de novo.
   async function check() {
-    if (!supported) return;
+    if (!supported || localStorage.getItem(OFF)) return;
     if (Notification.permission !== 'granted') { await forget(); return; } // a pessoa desligou nas configurações do celular
     const sub = await current();
     if (!sub) { await subscribe(); return; }
@@ -54,18 +55,20 @@ export function setupPush(server, { save, remove, called }) {
     async state() {
       if (!supported) return ios ? 'instalar' : null;
       if (Notification.permission === 'denied') return 'bloqueado';
-      if (Notification.permission !== 'granted') return 'desligado';
+      if (Notification.permission !== 'granted' || localStorage.getItem(OFF)) return 'desligado';
       if (!await current()) await Promise.race([sync().catch(() => {}), new Promise((done) => { setTimeout(done, 4000); })]);
       return await current() ? 'ligado' : 'desligado';
     },
     async enable() {
       if (await Notification.requestPermission() !== 'granted') return false;
+      localStorage.removeItem(OFF);
       await subscribe();
       return true;
     },
     sync,
     // Quem já respondeu não precisa mais da notificação: tirá-la também para as repetições (sw.js).
     async quiet() { try { (await (await navigator.serviceWorker.getRegistration())?.getNotifications({ tag: 'chamado' }))?.forEach((x) => x.close()); } catch { /* sem notificações aqui */ } },
+    async disable() { localStorage.setItem(OFF, '1'); await this.stop(); },
     async stop() {
       const sub = await current();
       if (!sub) return;

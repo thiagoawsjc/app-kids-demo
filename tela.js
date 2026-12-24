@@ -1,6 +1,7 @@
 // Partes comuns à demonstração e ao app com login.
 import { encode, setupCrop } from './recortar.js';
 import { THEMES, options } from './opcoes.js';
+import { policyText } from './politica.js';
 import { isLive, layout } from './views.js';
 
 export const root = document.getElementById('app');
@@ -155,6 +156,9 @@ export async function openSheet(load, { image, go, explain, label = 'Ficha da cr
   try { draw(await load()); } catch (e) { body.replaceChildren(explain(e)); }
   return { box, draw };
 }
+
+// A política abre por cima da tela, sem perder o que já foi preenchido.
+document.addEventListener('click', (e) => { if (e.target.closest?.('[data-politica]')) openSheet(() => policyText(), { image: () => '', label: 'Política de privacidade' }); });
 
 // `kid` abre a ficha: vale para todo nome de criança que leva ao histórico. `photos` abre as fotos de uma pessoa.
 export function listen(go, submit, kid, photos) {

@@ -1,6 +1,16 @@
 export const digits = (s) => String(s ?? '').replace(/\D/g, '');
 
 // Confere os dois dígitos verificadores. Não consulta a Receita Federal.
+// Vale também para o CNPJ novo, com letras: cada letra conta pelo código dela menos 48.
+export function validCnpj(c) {
+  if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(c) || /^(.)\1+$/.test(c)) return false;
+  const check = (n) => {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += (c.charCodeAt(i) - 48) * (((n - 1 - i) % 8) + 2);
+    return sum % 11 < 2 ? 0 : 11 - (sum % 11);
+  };
+  return check(12) === Number(c[12]) && check(13) === Number(c[13]);
+}
 export function validCpf(value) {
   const c = digits(value);
   if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false;

@@ -46,6 +46,8 @@ export const PHRASES = [
     inicio_equipe: ['Botão da área da equipe', 'Abrir área da equipe'],
     avisos_titulo: ['Convite para ativar avisos', 'Receba um aviso se o Kids precisar de você', { ideas: ['Quer ser avisado se seu filho precisar?', 'Ative os avisos e fique tranquilo no culto'] }],
     avisos_texto: ['Explicação dos avisos', 'Chega neste celular mesmo com o app fechado.'],
+    avisos_neste: ['Avisos ligados: título', 'Avisos ligados neste celular'],
+    avisos_desligar: ['Avisos ligados: explicação', 'Toque para desligar.'],
     avisos_botao: ['Botão de ativar avisos', 'Ativar avisos'],
     avisos_ligado: ['Avisos ativados', 'Avisos do Kids ativados neste celular.'],
     avisos_bloqueado: ['Avisos bloqueados', 'Os avisos do Kids estão bloqueados neste celular. Para receber, libere as notificações deste site nas configurações do navegador.'],
@@ -80,7 +82,7 @@ export const PHRASES = [
     foto_pessoa: ['Foto do responsável', 'Foto do rosto'],
     foto_crianca: ['Foto da criança', 'Foto da criança'],
     foto_dica: ['Dica da foto', 'Obrigatória. Rosto de frente e bem visível.'],
-    autorizacao: ['Autorização dos pais (vale para os próximos cadastros)', 'Sou responsável por esta criança e autorizo a igreja a usar estes dados e a foto somente para identificação, cuidado e retirada. Posso excluir o cadastro quando quiser. Fotos trocadas ficam em um histórico: a equipe vê as últimas na hora da retirada e só a administração da igreja apaga.'],
+    autorizacao: ['Autorização dos pais (vale para os próximos cadastros)', 'Sou responsável por esta criança e autorizo a igreja a usar os dados dela, inclusive a foto e a restrição alimentar, somente para identificação, cuidado e retirada. Posso excluir o cadastro quando quiser. Fotos trocadas ficam em um histórico: a equipe vê as últimas na hora da retirada e só a administração da igreja apaga.'],
   }],
   ['leitura', 'Leitura do QR Code pela equipe', {
     ler_entrada: ['Faixa da entrada', 'Entrada no Kids'],

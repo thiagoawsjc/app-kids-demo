@@ -1,5 +1,5 @@
 // Opções que o administrador muda em Gerenciar: cores, listas e campos. Ficam em config/church, no campo `options`.
-import { cleanText } from './validate.js';
+import { cleanEmail, cleanText, validCnpj } from './validate.js';
 
 // Só combinações prontas, conferidas para o texto continuar legível.
 export const THEMES = {
@@ -15,6 +15,7 @@ const DEFAULTS = {
   relations: ['Mãe', 'Pai', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Responsável legal', 'Outro'],
   levels: [11, 21, 31], // a partir de quantas crianças o dia fica azul, amarelo e vermelho; abaixo disso, verde
   rg: true,
+  owner: '', cnpj: '', contact: '', // para a política de privacidade
   required: { relation: true, whatsapp: true, person_cpf: true, person_photo: true, child_cpf: false, rg: false, food: false, child_photo: true },
 };
 let chosen = DEFAULTS;
@@ -51,5 +52,9 @@ export function readOptions(f) {
   const long = reasons.find((x) => x.length > 90) || relations.find((x) => x.length > 30);
   if (long) return { problem: `"${long}" ficou longo demais. O motivo pode ter até 90 letras e o parentesco, até 30.` };
   if (reasons.length > 20 || relations.length > 20) return { problem: 'Use até 20 itens em cada lista.' };
-  return { data: { reasons, relations } };
+  const cnpj = String(f.cnpj ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (cnpj && !validCnpj(cnpj)) return { problem: 'Este CNPJ não é válido. Confira os números.' };
+  const contact = cleanText(f.contact, 120) && cleanEmail(f.contact);
+  if (contact === null || contact === undefined) return { problem: 'Confira o e-mail para as famílias.' };
+  return { data: { reasons, relations, owner: cleanText(f.owner, 120), cnpj: cnpj.replace(/^(..)(...)(...)(....)(..)$/, '$1.$2.$3/$4-$5'), contact } };
 }

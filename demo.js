@@ -4,6 +4,7 @@ import * as v from './views.js';
 import { eventList, eventOf, presences, readEvent } from './cultos.js';
 import { byFamily, setupFamilies, setupAlbum, setupRooms, setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
+import { POLICY, VERSION } from './politica.js';
 import { Invalid, listen, openSheet, photo, qrImage, render, unfold, root } from './tela.js';
 import { monthData, setupCalendar } from './calendario.js';
 import { TYPES, byPeriod, filterOf, period } from './periodo.js';
@@ -63,7 +64,7 @@ const showCode = (message) => {
 };
 const ask = (action, target) => { login = { action, target, code: String(Math.floor(Math.random() * 1e6)).padStart(6, '0') }; showCode(); };
 
-const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
+const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, accept: POLICY && key === 'eu' && !self(), self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
 const childForm = (c, key, message) => show('Criança', v.childPage({ child: c, id: key === 'novo' ? undefined : key, message, action: `/filhos/${key}` }));
 const editable = (p) => p && withPhoto({ ...p, cpf: v.fields.cpf(p.cpf), whatsapp: p.whatsapp && v.fields.whatsapp(p.whatsapp) });
 
@@ -185,7 +186,7 @@ const pages = {
     if (share) share.outerHTML = String(html`<a class="btn" href="/equipe/camera">Ver como a equipe lê</a>`);
   },
   rooms() { show('Salas', v.roomsPage({ children: db.children.map(roomOf), rooms: db.rooms })); },
-  parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ alerts: new Set(db.alerts ? ['eu'] : []), church: db.settings.church_name, link: location.href, families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
+  parents() { const mine = (x) => ({ ...withPhoto(x), uid: 'eu' }); show('Pais', v.parentsPage({ consents: new Map([['eu', { version: VERSION, at: Date.now() }]]), alerts: new Set(db.alerts ? ['eu'] : []), church: db.settings.church_name, link: location.href, families: byFamily(db.people.map(mine), db.children.map(mine)) })); setupFamilies(root); },
   children() { show('Crianças', v.childrenPage({ admin: true, children: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) })), rooms: db.rooms })); search(); },
   settings(message, notice) { show('Ajustes', v.settingsPage({ settings: settings(), message, notice })); },
   member(email, notice) {
@@ -286,7 +287,7 @@ async function submit(path, f) {
   const [, a, b, c, d] = path.split('/');
   if (a === 'exemplo') return example();
   if (path === '/entrar') { const email = cleanEmail(f.email); return email ? ask('/entrar/codigo', email) : showLogin('Confira o e-mail digitado.', f.email); }
-  if (path === '/avisos') { db.alerts = true; save(); return pages.home(); }
+  if (path === '/avisos') { db.alerts = !f.desligar; save(); return pages.home(); }
   if (path === '/whatsapp') return ask('/whatsapp/codigo', v.fields.whatsapp(self().whatsapp));
   if (b === 'codigo') {
     if (!login || digits(f.code) !== login.code) return showCode('Código errado ou vencido.');

@@ -17,6 +17,7 @@ import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
+import { POLICY, VERSION, policyPage } from './politica.js';
 import { everyone, setupPeople } from './pessoas.js';
 import { openInside, openMoves, setupComplete, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
@@ -150,7 +151,7 @@ function savePassword(id, password) {
 
 // ---- Telas ----
 const editable = (p, secret) => p && withPhoto({ ...p, ...secret, id: p.id, cpf: v.fields.cpf(secret?.cpf || ''), ...(p.whatsapp && { whatsapp: v.fields.whatsapp(p.whatsapp) }) });
-const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
+const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, accept: key === 'eu' && !me.self && !me.accepted, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
 const childForm = (c, key, message) => show('Criança', v.childPage({ child: c, id: key === 'novo' ? undefined : key, message, action: `/filhos/${key}` }));
 
 // Lê de novo os cultos: o administrador pode ter criado um depois que este celular abriu o app.
@@ -536,8 +537,9 @@ const pages = {
     return () => show('Salas', v.roomsPage({ notice, children: children.map((c) => roomOf(c, rooms)), rooms: rooms.sort(byName) }));
   },
   async parents() {
-    const [people, children, devices] = await Promise.all([list('people'), list('children'), list('devices')]);
-    return () => { show('Pais', v.parentsPage({ alerts: new Set(devices.map((x) => x.uid)), church: brand.church_name, link: site, families: byFamily(remember(people), remember(children)) })); setupFamilies(root); };
+    const [people, children, devices, accepted] = await Promise.all([list('people'), list('children'), list('devices'), POLICY ? list('consents') : []]);
+    const consents = new Map(accepted.sort((x, y) => x.version.localeCompare(y.version)).map((x) => [x.uid, { ...x, at: ms(x.at) }]));
+    return () => { show('Pais', v.parentsPage({ consents, alerts: new Set(devices.map((x) => x.uid)), church: brand.church_name, link: site, families: byFamily(remember(people), remember(children)) })); setupFamilies(root); };
   },
   async children(notice) {
     const [children, rooms] = await Promise.all([list('children'), list('rooms')]);
@@ -622,6 +624,7 @@ async function share(src, text) {
   a.href = src; a.download = file.name; a.click();
 }
 
+const myConsents = async () => (POLICY ? mine('consents') : []);
 async function route(path, notice) {
   const [, a = '', b, c, d] = path.split('/');
   const user = auth.currentUser;
@@ -631,9 +634,9 @@ async function route(path, notice) {
   }
   if (!user.emailVerified) return () => enter(n.verifyPage, 'Confirme seu e-mail', { email: user.email, message: notice, ok: true });
   if (!me) {
-    const [self, staff, children] = await Promise.all([get('people', user.uid), get('staff', myEmail()), mine('children')]);
+    const [self, staff, children, consents] = await Promise.all([get('people', user.uid), get('staff', myEmail()), mine('children'), myConsents()]);
     const types = staff ? await savedTypes() : null;
-    me = { self, role: staff?.role, parent: children.length > 0, can: accessOfRole(staff?.role, staff?.type, types) };
+    me = { self, role: staff?.role, parent: children.length > 0, accepted: !POLICY || consents.some((x) => x.version === VERSION), can: accessOfRole(staff?.role, staff?.type, types) };
     v.setAccess(me.can);
     push.sync().catch(() => {});
     noteAccount();
@@ -641,6 +644,7 @@ async function route(path, notice) {
   if (expired()) { await endDay(); return () => {}; }
   noteAccess();
   if (me.self) await checkBell();
+  if (me.self && !me.accepted) return () => show('Política de privacidade', policyPage({}));
   if (a === 'equipe') {
     if (!me.role) return () => problem('Só para a equipe', 'Peça para um administrador da igreja adicionar o seu e-mail.');
     const need = { ler: 'qr', camera: 'qr', chamar: 'call', relatorio: 'report', calendario: 'report', culto: c === 'novo' || d ? 'events' : 'report', historico: 'report', dia: 'report', entrada: 'manual', saida: 'manual', sala: 'salas', foto: 'fotos',
@@ -707,6 +711,19 @@ function keepPhoto(batch, kind, id, old, x) {
   x.photo_log = newId();
   batch.set(ref('photos', x.photo_log), { uid: old.uid, kind, owner_id: id, name: old.raw, photo: old.photo, at: fb.serverTimestamp(), prev: old.photo_log || null });
 }
+// O aceite da política: quem, quando e qual versão. Cada versão gera um registro, que não muda depois.
+function consent(batch, version) {
+  if (version !== VERSION) throw new Invalid('Para continuar, leia e aceite a política de privacidade.');
+  const { uid } = auth.currentUser;
+  batch.set(ref('consents', `${uid}_${VERSION}`), { uid, version, at: fb.serverTimestamp() });
+}
+async function acceptPolicyNow(f) {
+  const batch = fb.writeBatch(db);
+  consent(batch, f.policy);
+  await batch.commit();
+  me.accepted = true;
+  open();
+}
 async function savePerson(f, key) {
   const uid = auth.currentUser.uid;
   const self = key === 'eu';
@@ -727,8 +744,9 @@ async function savePerson(f, key) {
     keepPhoto(batch, 'pessoa', id, old, p);
     batch.set(ref('people', id), p);
     batch.set(ref('people', id, 'private', 'dados'), { cpf });
+    if (self && !me.accepted) consent(batch, f.policy);
     await batch.commit();
-    if (self) me.self = { id, ...p };
+    if (self) { me.self = { id, ...p }; me.accepted = true; }
     go('/', 'Dados salvos.');
   } catch (e) {
     personForm({ ...f, id: old?.id, ...draft(p, old), can_pickup: p.can_pickup }, key, explain(e));
@@ -815,8 +833,8 @@ async function deleteAccount() {
   if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 240000) throw new Invalid('Por segurança, saia, entre de novo e exclua a conta em seguida.');
   await eraseHistory();
   await push.stop().catch(() => {});
-  const [children, people, devices] = await Promise.all([mine('children'), mine('people'), mine('devices')]);
-  await Promise.all([...devices.map((x) => fb.deleteDoc(ref('devices', x.id))), ...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
+  const [children, people, devices, consents] = await Promise.all([mine('children'), mine('people'), mine('devices'), myConsents()]);
+  await Promise.all([...devices.map((x) => fb.deleteDoc(ref('devices', x.id))), ...consents.map((x) => fb.deleteDoc(ref('consents', x.id))), ...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
   await fb.deleteDoc(ref('accounts', myEmail())).catch(() => {});
   localStorage.removeItem('kids-conta');
   await fb.deleteUser(user);
@@ -909,14 +927,15 @@ async function submit(path, f) {
   try {
     if (['/google', '/entrar', '/criar', '/senha'].includes(path)) await access(path, f);
     else if (path === '/sair') { await push.stop().catch(() => {}); await fb.signOut(auth); }
-    else if (path === '/avisos') go('/', await push.enable() ? 'Avisos ativados neste celular.' : 'Os avisos não foram ativados. Você pode tentar de novo quando quiser.');
+    else if (path === '/avisos' && f.desligar) { await push.disable(); go('/', 'Avisos desligados neste celular.'); } else if (path === '/avisos') go('/', await push.enable() ? 'Avisos ativados neste celular.' : 'Os avisos não foram ativados. Você pode tentar de novo quando quiser.');
     else if (path === '/confirmado') {
       if (!await checkVerified()) enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message: 'Ainda não recebemos a confirmação. Toque no link que está no e-mail.' });
     } else if (path === '/reenviar') {
       let message; let ok = true;
       try { message = await sendLink(auth.currentUser); } catch (e) { message = explain(e); ok = false; }
       enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message, ok });
-    } else if (path === '/conta/excluir') await deleteAccount();
+    } else if (path === '/aceite') await acceptPolicyNow(f);
+    else if (path === '/conta/excluir') await deleteAccount();
     else if (a === 'meus-dados') await savePerson(f, 'eu');
     else if (a === 'responsaveis' && c === 'excluir') {
       const passes = (await mine('passes')).filter((x) => x.person_id === b && !x.used_at);

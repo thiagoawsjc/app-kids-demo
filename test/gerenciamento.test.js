@@ -29,7 +29,7 @@ test('as sugestões só usam palavras aceitas, e nenhuma chave se repete', () =>
 const form = { reasons: 'Febre\n\n Chorando \nFebre', relations: 'Mãe\nPai' };
 test('listas', () => {
   const { data } = readOptions(form);
-  assert.deepEqual(data, { reasons: ['Febre', 'Chorando'], relations: ['Mãe', 'Pai'] });
+  assert.deepEqual(data, { reasons: ['Febre', 'Chorando'], relations: ['Mãe', 'Pai'], owner: '', cnpj: '', contact: '' });
   for (const wrong of [{ reasons: ' ' }, { relations: 'x'.repeat(31) }, { reasons: 'x'.repeat(91) }]) assert.ok(readOptions({ ...form, ...wrong }).problem);
   setOptions({ theme: 'constructor' });
   assert.equal(options().theme, 'quintal');
