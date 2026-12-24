@@ -17,6 +17,7 @@ import { TYPES, byPeriod, filterOf, period } from './periodo.js';
 import { sessions } from './relatorio.js';
 import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
+import { openInside } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -233,6 +234,7 @@ function drawDay(day) {
   }
   draw(box, v.daySection(data));
   day.search();
+  day.popup?.refresh();
 }
 const openRooms = new Set(); // salas abertas no Resumo: continuam abertas quando a tela se atualiza
 function dayData(day) {
@@ -282,6 +284,22 @@ async function openEvent(box) {
     unfold(body);
   } catch (e) { body.replaceChildren(explain(e)); }
 }
+const pickersOf = async (uid) => (await list('people', fb.where('uid', '==', uid))).filter((p) => p.can_pickup).sort(byName);
+const popInside = (day) => openInside({
+  data: () => dayData(day),
+  people: (id) => pickersOf(day.inside.get(id).uid),
+  async leave(id, person) {
+    const { name } = day.inside.get(id);
+    const log = await manualMove('retirada', id, person);
+    day.inside.delete(id);
+    const move = log && await get('pickups', log);
+    if (move) day.pickups.set(log, move);
+    if (day.loaded) await loadMoves(day);
+    drawDay(day);
+    return log ? `Saída de ${name} registrada.` : `A saída de ${name} já tinha sido feita.`;
+  },
+  sheet: { image, go, explain },
+});
 const setupDay = () => root.querySelector('#dia').addEventListener('change', (e) => { if (e.target.value) go(e.target.value === today() ? '/equipe' : `/equipe/dia/${e.target.value}`); });
 function watchDay(day) {
   repeat(10, async (current) => {
@@ -387,6 +405,7 @@ const pages = {
         if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala);
         if (e.target.open && !day.loaded && me.can('report')) loadDay(e.target);
       }, true);
+      root.querySelector('#totais')?.addEventListener('click', async (e) => { if (e.target.closest('[data-salinhas]')) day.popup = await popInside(day); });
       if (me.can('report')) setupDay();
       day.search = setupSearch(root, searchBy(familyOf(day)));
       root.querySelector('#busca').addEventListener('input', day.search);
@@ -425,7 +444,7 @@ const pages = {
     if (!c || presence(c).inside === entry) return () => (entry && c ? problem('Esta criança já está no Kids', 'A entrada dela já foi feita.') : problem('Esta criança não está no Kids', 'A saída dela já foi feita.'));
     const closed = entry && v.noEvent(await freshEvents());
     if (closed) return () => show('Dar entrada', v.noEventPage({ problem: closed, admin: true, title: 'Dar entrada', up: '/equipe/criancas', back: `entrada~${id}` }));
-    const people = (await list('people', fb.where('uid', '==', c.uid))).filter((p) => p.can_pickup).sort(byName);
+    const people = await pickersOf(c.uid);
     return () => show(entry ? 'Dar entrada' : 'Dar saída', v.manualPage({ kind, child: { ...remember([c])[0], ...presence(c), ...roomOf(c, rooms) }, people }));
   },
   async report(type, back) {
@@ -728,17 +747,22 @@ async function confirmScan(token) {
   return go('/equipe', p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
 }
 // Entrada ou saída sem QR Code, só do administrador. O registro diz que foi manual e quem liberou.
-async function confirmManual(kind, id, person) {
+async function manualMove(kind, id, person) {
   const entry = kind === 'entrada';
   const [c, p] = await Promise.all([get('children', id), person !== 'outra' && get('people', person)]);
-  if (!c || presence(c).inside === entry || (entry && v.noEvent(await freshEvents()))) return open();
+  if (!c || presence(c).inside === entry || (entry && v.noEvent(await freshEvents()))) return null;
   if (person !== 'outra' && p?.uid !== c.uid) throw new Invalid('Escolha a pessoa que está com a criança.');
   const log = newId();
   const batch = fb.writeBatch(db);
   batch.update(ref('children', id), { inside_at: entry ? fb.serverTimestamp() : null, last_scan: log });
   batch.set(ref('pickups', log), { uid: c.uid, kind, child_id: id, child: c.raw, person_name: p ? p.name : v.NOT_TOLD, relation: p ? p.relation : '', at: fb.serverTimestamp(), by: auth.currentUser.uid, manual: true });
   await batch.commit();
-  return go('/equipe', `${entry ? 'Entrada' : 'Saída'} de ${c.name} registrada.`);
+  return log;
+}
+async function confirmManual(kind, id, person) {
+  const log = await manualMove(kind, id, person);
+  if (!log) return open();
+  return go('/equipe', `${kind === 'entrada' ? 'Entrada' : 'Saída'} de ${(await get('pickups', log)).child} registrada.`);
 }
 // Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
 async function erase(name, id) {

@@ -12,6 +12,7 @@ import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
+import { openInside } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -27,6 +28,13 @@ const id = () => Math.random().toString(36).slice(2, 12);
 const find = (list, key) => list.find((x) => x.id === key);
 
 const self = () => db.people.find((p) => p.is_self);
+// Entrada ou saída sem QR Code. Devolve o recado.
+function manualMove(kind, key, person) {
+  const entry = kind === 'entrada'; const kid = find(db.children, key); const p = find(db.people, person);
+  kid.inside_at = entry ? Date.now() : null;
+  db.pickups.push({ kind: entry ? kind : 'retirada', manual: true, child_id: key, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
+  return `${entry ? 'Entrada' : 'Saída'} de ${kid.name} registrada.`;
+}
 const roomOf = (c) => { const r = c && roomFor(c.room_id, c.birth, db.rooms); return { room: r?.name, room_icon: r?.icon }; };
 const withPhoto = (x) => ({ ...x, inside: v.isInside(x.inside_at), has_photo: Boolean(x.photo) });
 v.setServices(() => eventList(db.settings.events));
@@ -93,8 +101,13 @@ const pages = {
     if (call) showCall({ ...call, photo: find(db.children, call.id)?.photo }, () => { call.seen_at = Date.now(); save(); });
   },
   staff(notice) {
-    show('Gestão Kids', v.dayPage({ admin: true, notice, events: eventList(db.settings.events), rooms: db.rooms, parent: () => `${self().name} (${self().relation.toLowerCase()})`, detail: { kid: (key) => withPhoto(find(db.children, key)), log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
-      inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) }));
+    const data = () => ({ admin: true, events: eventList(db.settings.events), rooms: db.rooms, parent: () => `${self().name} (${self().relation.toLowerCase()})`, detail: { kid: (key) => withPhoto(find(db.children, key)), log: db.call_log.map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })), room: (key) => roomOf(find(db.children, key)).room, staff: () => self().name }, pickups: todays().map((k) => ({ ...k, child: find(db.children, k.child_id)?.name })).filter((k) => k.child).reverse(),
+      inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) });
+    show('Gestão Kids', v.dayPage({ ...data(), notice }));
+    root.querySelector('#totais').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-salinhas]')) return;
+      openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, person) => { const done = manualMove('saida', key, person); pages.staff(); return done; }, sheet: { image, go, explain: (x) => String(x) } });
+    });
     search();
     setupDay();
     root.querySelector('#cultos').addEventListener('toggle', (e) => {
@@ -276,10 +289,7 @@ async function submit(path, f) {
     db.pickups.push({ kind: p.kind, child_id: x.child_id, person_name: p.person, relation: p.relation, at: Date.now(), day: today() }); save();
     return pages.staff(p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
   } else if (b === 'entrada' || b === 'saida' || b === 'retirada') {
-    const entry = b === 'entrada'; const kid = find(db.children, c); const p = find(db.people, f.person);
-    kid.inside_at = entry ? Date.now() : null;
-    db.pickups.push({ kind: entry ? b : 'retirada', manual: true, child_id: c, person_name: p?.name || v.NOT_TOLD, relation: p?.relation || '', at: Date.now(), day: today() }); save();
-    return pages.staff(`${entry ? 'Entrada' : 'Saída'} de ${kid.name} registrada.`);
+    return pages.staff(manualMove(b, c, f.person));
   } else if (b === 'salas') {
     const name = cleanText(f.name, 40).replace(/^sala\s+/i, '');
     if (d === 'excluir') db.rooms = db.rooms.filter((r) => r.id !== c);

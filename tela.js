@@ -98,11 +98,11 @@ export async function photo(file, { width = 500, height = width, crop = true, ma
 }
 
 // Janela por cima da tela. `load` busca o conteúdo; fecha no X, tocando fora ou ao ir para outra tela.
-export async function openSheet(load, { image, go, explain }) {
+export async function openSheet(load, { image, go, explain, label = 'Ficha da criança' }) {
   document.querySelector('dialog.sheet')?.remove();
   const box = document.createElement('dialog');
   box.className = 'sheet';
-  box.setAttribute('aria-label', 'Ficha da criança');
+  box.setAttribute('aria-label', label);
   box.innerHTML = '<button type="button" class="sym" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="stack"><p class="soft" role="status">Carregando…</p></div>';
   const leave = () => box.close();
   addEventListener('hashchange', leave);
@@ -114,12 +114,14 @@ export async function openSheet(load, { image, go, explain }) {
   document.body.append(box);
   box.showModal();
   const body = box.lastElementChild;
-  try {
+  const draw = (content) => {
     const draft = document.createElement('template');
-    draft.innerHTML = String(await load());
+    draft.innerHTML = String(content);
     setImages(draft.content, image);
     body.replaceChildren(draft.content);
-  } catch (e) { body.replaceChildren(explain(e)); }
+  };
+  try { draw(await load()); } catch (e) { body.replaceChildren(explain(e)); }
+  return { box, draw };
 }
 
 // `kid` abre a ficha: vale para todo nome de criança que leva ao histórico. `photos` abre as fotos de uma pessoa.

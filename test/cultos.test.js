@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { eventList, eventOf, eventTotals, presences, readEvent } from '../cultos.js';
 import { callsByEvent } from '../relatorio.js';
 import { today } from '../validate.js';
-import { backTo, daySection, eventNow, noCallEvent, noEvent, scanProblem, todayCards } from '../views.js';
+import { backTo, daySection, eventNow, noCallEvent, noEvent, scanProblem, insidePop, todayCards } from '../views.js';
 
 const at = (s) => Date.parse(`2026-12-27T${s}:00-03:00`);
 const events = eventList({ b: { name: 'Noite', day: '2026-12-27', from: '19:00', to: '21:00' }, a: { name: 'Cedo', day: '2026-12-27', from: '09:00', to: '11:00' }, c: { name: 'Tarde', day: '2026-12-27', from: '11:00', to: '12:30' }, x: null });
@@ -71,4 +71,12 @@ test('culto de hoje: as salas ficam no cartão, e quem ficou depois do fim ou é
   assert.match(rest, /fora dos cultos de hoje[^]*Dar saída de Davi/);
   assert.doesNotMatch(rest, /Dar saída de Lia/);
   assert.doesNotMatch(String(daySection({ ...data, inside: [kid('Lia', start)] })), /Ainda no Kids/);
+});
+test('nas salinhas: as salas com quem está agora, e a saída só para o administrador', () => {
+  const data = { rooms: [{ id: 'k', name: 'Kids 1', icon: 'leao' }, { id: 'j', name: 'Kids 2', icon: 'leao' }], inside: [{ id: 'l', name: 'Lia', room: 'Kids 1', inside_at: at('09:00'), birth: '2020-01-01' }] };
+  assert.match(String(insidePop({ ...data, admin: true })), /Kids 1[^]*Dar saída de Lia[^]*Kids 2[^]*Nenhuma criança/);
+  const teacher = String(insidePop(data));
+  assert.match(teacher, /Lia/);
+  assert.doesNotMatch(teacher, /Dar saída|<form/);
+  assert.match(String(insidePop({ ...data, inside: [] })), /Nenhuma criança nas salinhas agora/);
 });
