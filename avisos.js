@@ -3,6 +3,11 @@ const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/'
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
+// O sw.js mostra a notificação com o app fechado: ele lê daqui as frases escolhidas pela igreja.
+export async function saveNotice(title, body) {
+  try { await (await caches.open('kids-frases')).put('aviso.json', new Response(JSON.stringify({ title, body }))); } catch { /* sem armazenamento: fica a frase original */ }
+}
+
 export function setupPush(server, { save, remove, called }) {
   if (!server) return { state: async () => null, sync: async () => {}, stop: async () => {}, send: async () => null };
   if (supported) {

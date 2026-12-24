@@ -1,5 +1,6 @@
 // Partes comuns à demonstração e ao app com login.
 import { encode, setupCrop } from './recortar.js';
+import { THEMES, options } from './opcoes.js';
 import { layout } from './views.js';
 
 export const root = document.getElementById('app');
@@ -19,6 +20,7 @@ export function render({ settings, me, title, body, image, banner, ...extra }) {
   if (top) top.style.backgroundImage = `url("${banner || 'cena.svg'}")`;
   document.body.className = page.body.className;
   document.title = page.title;
+  for (const [name, color] of Object.entries(THEMES[options().theme][1])) document.documentElement.style.setProperty(`--${name}`, color);
   root.replaceChildren(...page.body.children);
   root.querySelectorAll('.crop').forEach(setupCrop);
   scrollTo(0, 0);
@@ -53,6 +55,8 @@ export function listen(go, submit) {
   root.addEventListener('click', (e) => {
     const link = e.target.closest('a[href^="/"]');
     if (link) { e.preventDefault(); go(link.getAttribute('href')); }
+    const idea = e.target.closest('[data-ideia]');
+    if (idea) { const field = idea.closest('.phrase').querySelector('textarea'); field.value = idea.textContent; field.focus(); }
   });
   root.addEventListener('change', (e) => { if (e.target.matches('[data-auto]')) e.target.form.requestSubmit(); });
   root.addEventListener('submit', async (e) => {

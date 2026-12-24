@@ -4,7 +4,9 @@ import config from './config.js';
 import { html } from './html.js';
 import * as v from './views.js';
 import * as n from './views-nuvem.js';
-import { setupPush } from './avisos.js';
+import { saveNotice, setupPush } from './avisos.js';
+import { readTexts, setTexts, t } from './textos.js';
+import { readOptions, setOptions } from './opcoes.js';
 import { setupSearch } from './buscar.js';
 import { showCall } from './chamada.js';
 import { scan } from './leitor.js';
@@ -50,6 +52,9 @@ let turn = 0;
 async function loadBrand() {
   const [church, logo, banner] = await Promise.all(['church', 'logo', 'banner'].map((k) => get('config', k)));
   brand = { ...brand, ...church, logo: isImage(logo?.data) && logo.data, banner: isImage(banner?.data) && banner.data };
+  setTexts(brand.texts);
+  setOptions(brand.options);
+  saveNotice(t('push_titulo'), t('push_texto'));
 }
 const settings = () => ({ ...brand, has_logo: true, has_banner: Boolean(brand.banner) });
 const image = (area, kind, key) => (area === 'marca' ? brand.logo || 'logo.png' : area === 'passe' ? qrImage(`${site}#/equipe/ler/${kind}`) : photos[key]);
@@ -312,6 +317,17 @@ const pages = {
     const called = calls.map(times).sort((a, b) => b.at - a.at);
     return () => show('Relatório', v.reportPage({ admin: me.role === 'admin', type: kind, offset, label: p.label, kids: byChild(moves.filter((k) => k.kind === 'entrada'), calls), called }));
   },
+  // Quem chamou, quem foi chamado, quando e a resposta. A resposta fica só no último chamado de cada criança (coleção calls).
+  async calls(back, who) {
+    const offset = Math.min(0, Math.trunc(Number(back)) || 0);
+    const p = period('mes', Date.now(), offset);
+    const range = [fb.where('at', '>=', fb.Timestamp.fromMillis(p.start)), fb.where('at', '<', fb.Timestamp.fromMillis(p.end))];
+    const [log, last] = await Promise.all([list('call_log', ...range), list('calls', ...range)]);
+    const answers = new Map(last.map((k) => [k.log, ms(k.seen_at)]));
+    const names = new Map(await Promise.all([...new Set(log.map((k) => k.uid))].map(async (uid) => { const x = await get('people', uid); return [uid, x && `${x.name} (${x.relation.toLowerCase()})`]; })));
+    const called = log.map(times).sort((a, b) => b.at - a.at).map((k) => ({ ...k, parent: names.get(k.uid), last: answers.has(k.id), seen_at: answers.get(k.id) }));
+    return () => show('Chamados', v.callsPage({ offset, label: p.label, called, who }));
+  },
   async calendar(back) {
     const offset = Math.min(0, Math.trunc(Number(back)) || 0);
     const p = period('mes', Date.now(), offset);
@@ -347,6 +363,8 @@ const pages = {
       root.querySelector('#busca')?.addEventListener('input', setupSearch(root, searchBy(family))); };
   },
   settings(notice) { return () => show('Ajustes', v.settingsPage({ settings: settings(), notice })); },
+  look(notice) { return () => show('Aparência', v.lookPage({ settings: settings(), notice })); },
+  phrases(notice, open) { return () => show('Frases', v.phrasesPage({ notice, open })); },
   async member(email) {
     if (email === 'nova') return () => show('Adicionar pessoa', v.memberPage({}));
     const m = email !== myEmail() && await get('staff', email);
@@ -412,6 +430,9 @@ async function route(path, notice) {
     if (b === 'ler') return pages.scan(c);
     if (b === 'criancas') return pages.rooms(notice);
     if (b === 'ajustes' && me.role === 'admin') return pages.settings(notice);
+    if (b === 'aparencia' && me.role === 'admin') return pages.look(notice);
+    if (b === 'frases' && me.role === 'admin') return pages.phrases(notice, c);
+    if (b === 'chamados' && me.role === 'admin') return pages.calls(c, d);
     if (b === 'camera') return pages.camera();
     if (b === 'calendario') return pages.calendar(c);
     if (b === 'relatorio') return pages.report(c, d);
@@ -527,7 +548,7 @@ async function confirmScan(token) {
     if (e.code === 'permission-denied') return open(); // outra pessoa da equipe confirmou antes: a tela mostra o motivo
     throw e;
   }
-  return go('/equipe', p.kind === 'entrada' ? `Entrada confirmada: ${p.child} está no Kids.` : `Retirada confirmada: ${p.child} com ${p.person}.`);
+  return go('/equipe', p.kind === 'entrada' ? t('ler_ok_entrada', { crianca: p.child }) : t('ler_ok_retirada', { crianca: p.child, pessoa: p.person }));
 }
 // Apaga os dados reservados antes da ficha, porque a permissão deles depende dela.
 async function erase(name, id) {
@@ -550,15 +571,31 @@ async function deleteAccount() {
   await fb.deleteUser(user);
   go('/entrar', 'Sua conta e os dados foram excluídos.');
 }
+// Junta com o que já está gravado, para uma tela não apagar o que foi mudado em outra.
+const saveChurch = (data) => fb.setDoc(ref('config', 'church'), { church_name: brand.church_name, version: brand.version + 1, ...data }, { merge: true });
 async function saveSettings(f) {
+  const { problem: wrong, data } = readOptions(f);
+  if (wrong) throw new Invalid(wrong);
+  await saveChurch({ church_name: cleanText(f.church_name, 60) || brand.church_name, options: data });
+  await loadBrand();
+  go('/equipe/ajustes', 'Ajustes salvos.');
+}
+async function saveLook(f) {
   const [logo, banner] = [await photo(f.logo, { width: 300, crop: false, max: 300000 }), await photo(f.banner, { width: 1200, height: 700, crop: false, max: 700000 })];
-  const jobs = [fb.setDoc(ref('config', 'church'), { church_name: cleanText(f.church_name, 60) || brand.church_name, version: brand.version + 1 })];
+  const jobs = [saveChurch({ options: { theme: f.theme } })];
   if (logo) jobs.push(fb.setDoc(ref('config', 'logo'), { data: logo }));
   if (banner) jobs.push(fb.setDoc(ref('config', 'banner'), { data: banner }));
   else if (f.remove_banner) jobs.push(fb.deleteDoc(ref('config', 'banner')));
   await Promise.all(jobs);
   await loadBrand();
-  go('/equipe/ajustes', 'Ajustes salvos.');
+  go('/equipe/aparencia', 'Aparência salva.');
+}
+async function savePhrases(f, group) {
+  const { problem: wrong, data } = readTexts(f, group);
+  if (wrong) return show('Frases', v.phrasesPage({ open: group, draft: f, message: wrong }));
+  await saveChurch({ texts: data });
+  await loadBrand();
+  return go(`/equipe/frases/${group}`, 'Frases salvas.');
 }
 
 const sendLink = (user) => fb.sendEmailVerification(user, { url: site });
@@ -674,6 +711,8 @@ async function submit(path, f) {
       await fb.deleteDoc(ref('photos', c));
       go('/equipe/fotos', 'Foto antiga apagada.');
     } else if (b === 'ajustes') await saveSettings(f);
+    else if (b === 'aparencia') await saveLook(f);
+    else if (b === 'frases') await savePhrases(f, c);
   } catch (e) {
     const main = root.querySelector('main');
     main.querySelector('.msg.err')?.remove();

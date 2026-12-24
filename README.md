@@ -6,6 +6,7 @@ Cadastro das crianças do ministério infantil, com entrada e retirada por QR Co
 - `firestore.rules`: quem pode ver e mudar cada dado. Ao alterar, publique também em Firestore > Regras.
 - `nuvem.js`: app com login. `demo.js`: demonstração. `views.js` e `views-nuvem.js`: telas.
 - `aviso/worker.js`: envia a notificação com o app fechado (Cloudflare Workers, com um KV chamado `CHAVES`). O endereço dele vai em `aviso`, no `config.js`. `avisos.js` e `sw.js`: lado do celular.
+- `textos.js` e `opcoes.js`: frases, cores, listas e horários que o administrador muda em Gerenciar. O que foi mudado fica em `config/church` (`texts` e `options`), que é público: não coloque dados pessoais nas frases.
 - `firebase.js`: gerado por `npm run firebase`. `jsqr.js` (jsQR 1.4.0) e `qrcode.js` (qrcode-generator 1.4.4) são bibliotecas prontas.
 
 Primeiro administrador: em Firestore > Dados, crie na coleção `staff` um documento com o e-mail da pessoa (minúsculas) como ID e o campo `role` igual a `admin`. Os outros membros são adicionados em Ajustes da igreja.

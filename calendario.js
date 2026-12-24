@@ -1,10 +1,10 @@
 // Calendário do mês: quantas crianças vieram em cada dia e em cada culto, e as médias. Horário de São Paulo (UTC-3).
 import { html } from './html.js';
+import { partOf, partsText } from './opcoes.js';
 
 const ZONE = 3 * 3600e3;
 const WEEK = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const PARTS = ['de manhã', 'à tarde', 'à noite'];
-const partOf = (hour) => (hour < 12 ? 0 : hour < 17 ? 1 : 2); // a entrada do culto da noite começa antes das 18h
 const kids = (n) => (n === 1 ? '1 criança' : `${n} crianças`);
 const mean = (list) => list.reduce((n, s) => n + s.kids.length, 0) / list.length;
 const round = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -18,7 +18,7 @@ export function monthData(start, entries) {
     const d = new Date(x.at - ZONE);
     const n = d.getUTCDate();
     const day = days.get(n) || { n, week: d.getUTCDay(), total: new Set(), services: new Map() };
-    const part = partOf(d.getUTCHours());
+    const part = partOf(d.getUTCHours() * 60 + d.getUTCMinutes());
     const service = day.services.get(part) || { part, week: day.week, names: new Map() };
     service.names.set(x.child_id, x.child);
     day.services.set(part, service);
@@ -50,7 +50,7 @@ ${data.days.map((d) => { const repeated = d.services.reduce((n, s) => n + s.kids
 ${d.services.map((s) => html`<details><summary><h3>${service(s)}: ${kids(s.kids.length)}</h3><span class="soft">Ver nomes</span></summary><ul>${s.kids.map((k) => html`<li>${link ? html`<a href="${link(k.id)}">${k.name}</a>` : k.name}</li>`)}</ul></details>`)}
 ${repeated > 0 && html`<p class="soft">${repeated === 1 ? '1 criança veio' : `${repeated} crianças vieram`} em mais de um culto.</p>`}</section>`; })}
 ${open && html`<h2>Média por período</h2>${averages(data.parts, (r) => ['Manhã', 'Tarde', 'Noite'][r.part])}<h2>Média de cada culto</h2>${averages(data.services, service)}
-<p class="soft">Manhã: entradas até 11h59. Tarde: de 12h a 16h59. Noite: a partir das 17h. As médias são deste mês e só contam os dias em que houve crianças.</p>`}`;
+<p class="soft">${partsText()} As médias são deste mês e só contam os dias em que houve crianças.</p>`}`;
 }
 // Tocar em um dia mostra os cultos dele, sem buscar nada de novo.
 export function setupCalendar(root) {
