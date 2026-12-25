@@ -3,8 +3,8 @@
 import { html } from './html.js';
 import { options } from './opcoes.js';
 
-// Desligada até Thiago aprovar o texto e a regra da coleção `consents` ser publicada.
-export const POLICY = false;
+// Desligar (false) tira a caixinha, a tela de aceite e as leituras de `consents`.
+export const POLICY = true;
 export const VERSION = '2026-12-24';
 
 // Nome oficial, CNPJ e contato são preenchidos em Gerenciar > Ajustes. O que faltar simplesmente não aparece.
