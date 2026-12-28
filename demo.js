@@ -14,7 +14,7 @@ import { setupReport } from './grafico.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
 import { everyone, setupPeople } from './pessoas.js';
-import { openInside, openMoves, setupTiles } from './salinhas.js';
+import { openInside, openMoves, setupCall, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -95,6 +95,17 @@ function sessionsIn(start, end, coming) {
 }
 const dayStart = (date) => Date.parse(`${date}T00:00:00-03:00`);
 const setupDay = () => root.querySelector('#dia').addEventListener('change', (e) => { if (e.target.value) location.hash = e.target.value === today() ? '/equipe' : `/equipe/dia/${e.target.value}`; });
+const noCall = (c) => v.noCallEvent(eventList(db.settings.events), c.inside_at);
+const callInfo = (c) => ({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) });
+function callParents(key, f) {
+  const at = Date.now();
+  const detail = cleanText(f.detail, 200);
+  const reason = detail ? `${f.reason}. ${detail}` : f.reason;
+  const c = find(db.children, key);
+  db.call_log.push({ child_id: key, reason, by_name: self().name, at, first: !callOf(c) });
+  db.calls = [...db.calls.filter((k) => k.id !== key), { id: key, child: c.name, reason, by_name: self().name, at }];
+  save();
+}
 const pages = {
   home() {
     if (!db.user) return showLogin();
@@ -108,9 +119,10 @@ const pages = {
       inside: db.children.map((c) => ({ ...withPhoto(c), ...roomOf(c), call: callOf(c), stats: statsOf(c.id) })).filter((c) => c.inside) });
     show('Gestão Kids', v.dayPage({ ...data(), notice }));
     const sheet = { image, go, explain: (x) => String(x) };
-    setupTiles(root, (tile) => {
-      if (tile !== 'salinhas') return openMoves(tile, () => { const { detail, ...now } = data(); return { ...now, ...detail }; }, sheet);
-      return openInside({ data, people: () => db.people.filter((p) => p.can_pickup), leave: (key, f) => { const done = manualMove('saida', key, f); pages.staff(); return done; }, sheet });
+    setupTiles(root, (tile, part) => {
+      const own = () => v.dayPart(data(), part);
+      if (tile !== 'salinhas') return openMoves(tile, () => { const { detail, ...now } = own(); return { ...now, ...detail }; }, sheet);
+      return openInside({ data: own, people: () => db.people.filter((p) => p.can_pickup), leave: (key, f) => { const done = manualMove('saida', key, f); pages.staff(); return done; }, sheet });
     });
     search();
     setupDay();
@@ -132,9 +144,9 @@ const pages = {
   },
   call(key) {
     const c = find(db.children, key);
-    const closed = v.noCallEvent(eventList(db.settings.events), c.inside_at);
+    const closed = noCall(c);
     if (closed) return show('Chamar responsável', v.noEventPage({ problem: closed, admin: true, title: 'Chamar responsável', up: '/equipe', back: `chamar~${key}` }));
-    show('Chamar responsável', v.callPage({ admin: true, church: db.settings.church_name, child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(c.id) }, person: withPhoto(self()), call: callOf(c) }));
+    show('Chamar responsável', v.callPage(callInfo(c)));
   },
   manual(kind, key) {
     const c = find(db.children, key);
@@ -322,12 +334,7 @@ async function submit(path, f) {
     }
     save(); return pages.rooms();
   } else if (b === 'chamar') {
-    const at = Date.now();
-    const detail = cleanText(f.detail, 200);
-    const reason = detail ? `${f.reason}. ${detail}` : f.reason;
-    db.call_log.push({ child_id: c, reason, by_name: self().name, at, first: !callOf(find(db.children, c)) });
-    db.calls = [...db.calls.filter((k) => k.id !== c), { id: c, child: find(db.children, c).name, reason, by_name: self().name, at }];
-    save(); return pages.call(c);
+    callParents(c, f); return pages.call(c);
   } else if (b === 'criancas') { find(db.children, c).room_id = f.room; save(); return pages.children(); }
   else if (b === 'membros') {
     const email = cleanEmail(f.email);
@@ -390,5 +397,11 @@ listen(go, submit, (key) => openSheet(() => {
   const mine = (list) => list.filter((k) => k.child_id === key).map((k) => ({ ...k, child: c.name })).sort((a, b) => b.at - a.at);
   return v.kidCard({ child: { ...withPhoto(c), ...roomOf(c), stats: statsOf(key), inside: v.isInside(c.inside_at) }, moves: mine(db.pickups), called: mine(db.call_log), events: eventList(db.settings.events), parents: db.people.map((p) => `${p.name} (${p.relation.toLowerCase()})`).join(', ') });
 }, { image, go, explain: (e) => String(e) }), (kind, key) => openSheet(() => v.photoCard({ kind, row: withPhoto(find(kind === 'crianca' ? db.children : db.people, key)), old: db.photos.filter((h) => h.owner_id === key).sort((a, b) => b.at - a.at) }), { image, go, explain: (e) => String(e) }));
+setupCall({
+  load: (key) => { const c = find(db.children, key); const problem = noCall(c); return problem ? v.noEventPop({ problem, admin: true, back: `chamar~${key}` }) : v.callPop(callInfo(c)); },
+  send: (key, f) => { callParents(key, f); pages.staff(); },
+  state: async () => null,
+  sheet: { image, go, explain: (e) => String(e) },
+});
 document.getElementById('limpar').addEventListener('click', () => { db = empty(); save(); pages.home(); });
 pages.home();

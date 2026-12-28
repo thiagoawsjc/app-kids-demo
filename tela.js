@@ -28,8 +28,14 @@ function place(key, from, hadTabs) {
   here = key;
   scrollTo(0, y);
 }
-// O culto pode começar ou acabar com a tela parada: o botão da gestão muda de cor sozinho.
-setInterval(() => root.querySelector('.menu .now')?.classList.toggle('live', isLive()), 20000);
+// O culto pode começar ou acabar com a tela parada: o botão da gestão e o cartão do culto mudam de cor sozinhos.
+setInterval(() => {
+  root.querySelector('.menu .now')?.classList.toggle('live', isLive());
+  for (const card of root.querySelectorAll('[data-hora]')) {
+    const [start, end] = card.dataset.hora.split(' ');
+    card.classList.toggle('is-live', Date.now() >= start && Date.now() < end);
+  }
+}, 20000);
 
 // Na conferência do QR Code, a foto antiga tocada troca de lugar com a foto grande.
 root.addEventListener('click', (e) => {
@@ -131,8 +137,8 @@ export async function photo(file, { width = 500, height = width, crop = true, ma
 }
 
 // Janela por cima da tela. `load` busca o conteúdo; fecha no X, tocando fora ou ao ir para outra tela.
-export async function openSheet(load, { image, go, explain, label = 'Ficha da criança' }) {
-  document.querySelector('dialog.sheet')?.remove();
+export async function openSheet(load, { image, go, explain, label = 'Ficha da criança', over = false }) {
+  if (!over) document.querySelector('dialog.sheet')?.remove(); // `over` abre por cima da janela que já está aberta
   const box = document.createElement('dialog');
   box.className = 'sheet';
   box.setAttribute('aria-label', label);

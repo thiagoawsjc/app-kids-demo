@@ -19,7 +19,7 @@ import { ACCESS, accessOfRole, readAccess } from './acessos.js';
 import { setupReport } from './grafico.js';
 import { POLICY, VERSION, policyPage } from './politica.js';
 import { everyone, setupPeople } from './pessoas.js';
-import { openInside, openMoves, setupComplete, setupTiles } from './salinhas.js';
+import { openInside, openMoves, setupCall, setupComplete, setupTiles } from './salinhas.js';
 import { readRoom, roomFor } from './salas.js';
 import { cleanEmail, cleanText, properName, digits, maskCpf, parseWhatsapp, today, validBirth, validCpf } from './validate.js';
 
@@ -236,7 +236,6 @@ function drawDay(day) {
   const box = root.querySelector('#agora');
   if (!box) return;
   const data = dayData(day);
-  root.querySelector('#totais')?.replaceChildren(document.createRange().createContextualFragment(String(v.dayFacts(data))));
   const draw = (target, content) => {
     const draft = document.createElement('template');
     draft.innerHTML = String(content);
@@ -303,8 +302,8 @@ async function openEvent(box) {
   } catch (e) { body.replaceChildren(explain(e)); }
 }
 const pickersOf = async (uid) => (await list('people', fb.where('uid', '==', uid))).filter((p) => p.can_pickup).sort(byName);
-const popInside = (day) => openInside({
-  data: () => dayData(day),
+const popInside = (day, part) => openInside({
+  data: () => v.dayPart(dayData(day), part),
   people: (id) => pickersOf(day.inside.get(id).uid),
   async leave(id, f) {
     const { name } = day.inside.get(id);
@@ -353,6 +352,39 @@ const watchCall = (id) => repeat(5, async (current) => {
   root.querySelector('#visto').textContent = v.callState(callTimes(call));
   return true;
 });
+// O que a tela e a janela de chamar mostram, ou por que não dá para chamar agora.
+async function callInfo(id) {
+  const [c, call, rooms, stats] = await Promise.all([get('children', id), get('calls', id), list('rooms'), statsOf(id)]);
+  const p = c && await get('people', c.uid);
+  if (!p || !presence(c).inside) return { gone: ['Esta criança não está no Kids', 'Só dá para chamar o responsável entre a entrada e a retirada.'] };
+  const closed = v.noCallEvent(await freshEvents(), ms(c.inside_at));
+  if (closed) return { closed: { problem: closed, admin: me.role === 'admin', back: `chamar~${id}` } };
+  const now = call && call.at.toMillis() >= ms(c.inside_at) && callTimes(call);
+  return { data: { admin: me.role === 'admin', church: brand.church_name, child: { ...remember([c])[0], stats, ...roomOf(c, rooms) }, person: remember([p])[0], call: now, sent: sent.child === id && sent.count } };
+}
+// Grava o chamado e avisa os celulares da família. Devolve false se a criança já saiu ou não há culto.
+async function sendCall(id, f) {
+  const child = await get('children', id);
+  if (!child || !presence(child).inside || v.noCallEvent(await freshEvents(), ms(child.inside_at))) return false;
+  const detail = cleanText(f.detail, 200);
+  const before = await get('calls', id);
+  const log = newId();
+  const call = { uid: child.uid, child: child.raw, reason: detail ? `${f.reason}. ${detail}` : f.reason, by: auth.currentUser.uid, by_name: me.self?.name || 'Equipe', at: fb.serverTimestamp() };
+  const batch = fb.writeBatch(db);
+  batch.set(ref('calls', id), { ...call, seen_at: null, log });
+  batch.set(ref('call_log', log), { ...call, child_id: id, first: !before || ms(before.at) < ms(child.inside_at) });
+  await batch.commit();
+  sent = { child: id, count: await auth.currentUser.getIdToken().then((token) => push.send(id, token)).catch(() => null) };
+  return true;
+}
+let shownDay; // o dia que está na Gestão Kids: depois de chamar, o megafone muda de cor na hora
+async function refreshCalls() {
+  const day = shownDay;
+  if (!day) return;
+  day.calls = await openCalls();
+  if (day.loaded) await loadMoves(day);
+  drawDay(day);
+}
 // Lado da família: enquanto houver filho no Kids, pergunta se a equipe chamou.
 let kidsInside = false;
 async function checkCalls() {
@@ -414,6 +446,7 @@ const pages = {
     const day = { pickups: new Map(pickups.map((k) => [k.id, k])), inside: new Map(inside.map((c) => [c.id, c])), rooms: rooms.sort(byName), calls, stats: await allStats(inside.map((c) => c.id)), kids: new Map(), staff: new Map() };
     await loadParents(day);
     return () => {
+      shownDay = day;
       show('Gestão Kids', v.dayPage({ admin: me.role === 'admin', notice, ...dayData(day) }));
       const loadDay = (box) => loadMoves(day).then(() => drawDay(day)).catch((error) => { box.querySelector('[role=status]')?.replaceChildren(explain(error)); });
       root.querySelector('main').addEventListener('toggle', (e) => {
@@ -423,9 +456,9 @@ const pages = {
         if (!e.target.dataset.busca) openRooms[e.target.open ? 'add' : 'delete'](sala);
         if (e.target.open && !day.loaded && me.can('report')) loadDay(e.target);
       }, true);
-      setupTiles(root, async (tile) => {
-        if (tile === 'salinhas') day.popup = await popInside(day);
-        else await openMoves(tile, async () => { if (!day.loaded) await loadMoves(day); const { detail, ...now } = dayData(day); return { ...now, ...detail }; }, { image, go, explain });
+      setupTiles(root, async (tile, part) => {
+        if (tile === 'salinhas') day.popup = await popInside(day, part);
+        else await openMoves(tile, async () => { if (!day.loaded) await loadMoves(day); const { detail, ...now } = v.dayPart(dayData(day), part); return { ...now, ...detail }; }, { image, go, explain });
       });
       if (me.can('report')) setupDay();
       day.search = setupSearch(root, searchBy(familyOf(day)));
@@ -454,15 +487,12 @@ const pages = {
     };
   },
   async call(id) {
-    const [c, call, rooms, stats] = await Promise.all([get('children', id), get('calls', id), list('rooms'), statsOf(id)]);
-    const p = c && await get('people', c.uid);
-    if (!p || !presence(c).inside) return () => problem('Esta criança não está no Kids', 'Só dá para chamar o responsável entre a entrada e a retirada.');
-    const closed = v.noCallEvent(await freshEvents(), ms(c.inside_at));
-    if (closed) return () => show('Chamar responsável', v.noEventPage({ problem: closed, admin: me.role === 'admin', title: 'Chamar responsável', up: '/equipe', back: `chamar~${id}` }));
-    const now = call && call.at.toMillis() >= ms(c.inside_at) && callTimes(call);
+    const { gone, closed, data } = await callInfo(id);
+    if (gone) return () => problem(...gone);
+    if (closed) return () => show('Chamar responsável', v.noEventPage({ ...closed, title: 'Chamar responsável', up: '/equipe' }));
     return () => {
-      show('Chamar responsável', v.callPage({ admin: me.role === 'admin', church: brand.church_name, child: { ...remember([c])[0], stats, ...roomOf(c, rooms) }, person: remember([p])[0], call: now, sent: sent.child === id && sent.count }));
-      if (now && !now.seen_at) watchCall(id);
+      show('Chamar responsável', v.callPage(data));
+      if (data.call && !data.call.seen_at) watchCall(id);
     };
   },
   async manual(kind, id) {
@@ -961,18 +991,7 @@ async function submit(path, f) {
       await fb.setDoc(ref('rooms', c || newId()), data);
       go('/equipe/salas', c ? 'Sala salva.' : `Sala ${name} adicionada.`);
     } else if (b === 'chamar') {
-      const child = await get('children', c);
-      if (!child || !presence(child).inside || v.noCallEvent(await freshEvents(), ms(child.inside_at))) return open();
-      const detail = cleanText(f.detail, 200);
-      const before = await get('calls', c);
-      const log = newId();
-      const call = { uid: child.uid, child: child.raw, reason: detail ? `${f.reason}. ${detail}` : f.reason, by: auth.currentUser.uid, by_name: me.self?.name || 'Equipe', at: fb.serverTimestamp() };
-      const batch = fb.writeBatch(db);
-      batch.set(ref('calls', c), { ...call, seen_at: null, log });
-      batch.set(ref('call_log', log), { ...call, child_id: c, first: !before || ms(before.at) < ms(child.inside_at) });
-      await batch.commit();
-      sent = { child: c, count: await auth.currentUser.getIdToken().then((token) => push.send(c, token)).catch(() => null) };
-      go(`/equipe/chamar/${c}`);
+      if (await sendCall(c, f)) go(`/equipe/chamar/${c}`); else await open();
     } else if (b === 'criancas') { await fb.updateDoc(ref('children', c), { room: f.room || null }); await open(); }
     else if (b === 'membros') {
       const email = cleanEmail(f.email);
@@ -1046,6 +1065,20 @@ async function submit(path, f) {
 }
 
 listen(go, submit, openKid, openPhotos);
+setupCall({
+  load: async (id) => {
+    const { gone, closed, data } = await callInfo(id);
+    return gone ? html`<h2>${gone[0]}</h2><p>${gone[1]}</p>` : closed ? v.noEventPop(closed) : v.callPop(data);
+  },
+  send: async (id, f) => { await sendCall(id, f); refreshCalls().catch(() => {}); },
+  state: async (id) => {
+    const call = await get('calls', id);
+    if (!call?.seen_at) return null;
+    refreshCalls().catch(() => {});
+    return v.callState(callTimes(call));
+  },
+  sheet: { image, go, explain },
+});
 setupComplete(async (id) => {
   const k = await get('pickups', id);
   return { child: k.child, people: await pickersOf(k.uid) };

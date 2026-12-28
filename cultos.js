@@ -7,6 +7,8 @@ const EARLY = HOUR; // as crianças costumam entrar antes de o culto começar
 const at = (day, clock) => Date.parse(`${day}T${clock}:00-03:00`);
 export const eventStart = (e) => at(e.day, e.from);
 export const eventEnd = (e) => at(e.day, e.to);
+// O culto está acontecendo: do começo ao fim cadastrados.
+export const isOn = (e, now = Date.now()) => now >= eventStart(e) && now < eventEnd(e);
 export const opens = (e) => eventStart(e) - EARLY;
 
 export const eventList = (saved) => Object.entries(saved || {}).filter(([, e]) => e).map(([id, e]) => ({ ...e, id })).sort((a, b) => eventStart(a) - eventStart(b));
@@ -42,6 +44,12 @@ export function presences(moves) {
     }
   }
   return list;
+}
+// Separa as entradas e saídas por culto. `keyOf` diz de qual é uma entrada; a saída acompanha a entrada dela, mesmo depois do fim.
+// Uma saída sem entrada na lista (entrou antes da meia-noite) fica em `rest`.
+export function movesOf(key, moves, keyOf, rest) {
+  const mine = new Map(presences(moves).flatMap((p) => [p.at, p.out].filter(Boolean).map((t) => [`${p.child_id} ${t}`, keyOf(p.at)])));
+  return moves.filter((k) => (mine.get(`${k.child_id} ${k.at}`) ?? rest) === key);
 }
 // Cada criança conta uma vez, mesmo se saiu e voltou: vale a última entrada.
 export function totals(list) {

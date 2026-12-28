@@ -25,8 +25,38 @@ export function setupComplete(load, save, sheet) {
     });
   });
 }
-// `open` recebe o quadro tocado: entrou, saiu ou salinhas.
-export const setupTiles = (box, open) => box.querySelector('#totais')?.addEventListener('click', (e) => { const tile = e.target.closest('[data-quadro]'); if (tile) open(tile.dataset.quadro); });
+// Chamar os pais em uma janela, sem sair da sala. `load(id)` traz o conteúdo, `send(id, f)` chama, e `state(id)` diz se já responderam.
+export function setupCall({ load, send, state, sheet }) {
+  document.addEventListener('click', async (e) => {
+    const [, id] = e.target.closest?.('a[href^="/equipe/chamar/"]')?.getAttribute('href').match(/^\/equipe\/chamar\/([^/]+)$/) || [];
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const { box, draw } = await openSheet(() => load(id), { ...sheet, label: 'Chamar responsável', over: true });
+    let answered = false;
+    const watch = async () => {
+      if (!box.isConnected) return;
+      const line = !answered && box.querySelector('#visto');
+      const answer = line && await state(id).catch(() => null);
+      if (answer && line.isConnected) { line.textContent = answer; answered = true; }
+      setTimeout(watch, 5000);
+    };
+    watch();
+    box.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = event.target.querySelector('button');
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await send(id, Object.fromEntries(new FormData(event.target))); draw(await load(id)); answered = false; box.scrollTop = 0; } catch (error) {
+        event.target.querySelector('.msg.err')?.remove();
+        event.target.insertAdjacentHTML('afterbegin', String(html`<p class="msg err" role="alert">${sheet.explain(error)}</p>`));
+        button.disabled = false;
+      }
+    });
+  }, true);
+}
+// `open` recebe o quadro tocado (entrou, saiu ou salinhas) e de qual culto ele é.
+export const setupTiles = (box, open) => box.querySelector('main').addEventListener('click', (e) => { const tile = e.target.closest('[data-quadro]'); if (tile) open(tile.dataset.quadro, tile.dataset.parte); });
 
 // `data` traz o dia como está agora, `people` quem pode retirar a criança, e `leave` registra a saída e devolve o recado.
 export async function openInside({ data, people, leave, sheet }) {
