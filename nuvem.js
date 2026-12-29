@@ -4,6 +4,7 @@ import config from './config.js';
 import { html } from './html.js';
 import * as v from './views.js';
 import * as n from './views-nuvem.js';
+import * as bio from './biometria.js';
 import { saveNotice, setupPush } from './avisos.js';
 import { readTexts, setTexts, t } from './textos.js';
 import { readLevels, readOptions, readRequired, required, setOptions } from './opcoes.js';
@@ -81,7 +82,10 @@ function show(title, body, extra = {}) {
   render({ settings: settings(), me: self, role: me?.role, alerts: me?.alerts, title, body, banner: brand.banner, image, ...extra });
 }
 const remember = (rows) => rows.map((x) => { photos[x.id] = x.photo; return withPhoto(x); });
-const enter = (page, title, data = {}) => show(title, page({ google: config.google, canSave: 'PasswordCredential' in window, ...data }), { login: true });
+const enter = (page, title, data = {}) => show(title, page({ bio: locked() && auth.currentUser.email, google: config.google, canSave: 'PasswordCredential' in window, ...data }), { login: true });
+// Biometria: `ownBio` é o registro da conta que está neste aparelho; trancado, só aparece a tela de entrar.
+const ownBio = () => auth.currentUser && bio.of(auth.currentUser.uid);
+const locked = () => Boolean(ownBio()?.locked);
 const problem = (title, text) => show(title, v.messagePage({ title, text }));
 
 const MESSAGES = {
@@ -108,13 +112,70 @@ const explain = (e) => {
   return MESSAGES[e.code] || 'Algo deu errado. Tente de novo.';
 };
 
-// A equipe entra de novo a cada dia. O dia guardado é o do relógio deste aparelho, para um relógio errado não prender ninguém fora.
+// A equipe entra de novo a cada dia; quem ligou a biometria, também, com um toque. O dia guardado é o do relógio deste aparelho, para um relógio errado não prender ninguém fora.
 const LOGIN_DAY = 'kids-dia-do-login';
-const expired = () => Boolean(me?.role) && localStorage.getItem(LOGIN_DAY) !== today();
+const expired = () => Boolean(me?.role || ownBio()) && localStorage.getItem(LOGIN_DAY) !== today();
 // Só encerra o login: os avisos da família continuam chegando neste aparelho.
 async function endDay() {
+  if (ownBio()) { lockApp('Começou um novo dia. Confirme que é você.'); return; }
   flash = 'Começou um novo dia. Entre de novo para continuar.';
   await fb.signOut(auth);
+}
+function forgetMe() {
+  me = null; v.setAccess(() => true); kidsInside = false;
+  parents.clear();
+  document.querySelectorAll('dialog').forEach((box) => { box.close(); box.remove(); });
+}
+function lockApp(notice) {
+  bio.lock();
+  forgetMe();
+  flash = notice;
+  open();
+}
+// Entrou com a senha ou o Google. Outra conta neste aparelho: a biometria da anterior deixa de valer.
+function settleBio() { if (ownBio()) bio.unlock(); else bio.off(); }
+// A mesma conta que estava trancada: o Firebase não avisa que ela entrou de novo.
+const settle = (before) => { settleBio(); return before === auth.currentUser.uid; };
+const BIO_NO = ['NotAllowedError', 'AbortError', 'InvalidStateError', 'NotSupportedError', 'SecurityError', 'ConstraintError', 'NotReadableError', 'UnknownError'];
+async function turnOnBio() {
+  try { await bio.enable(auth.currentUser); } catch (e) {
+    if (BIO_NO.includes(e.name)) throw new Invalid('A biometria não foi ativada. Confira se a digital ou o rosto está cadastrado no celular e tente de novo.');
+    throw e;
+  }
+  localStorage.setItem(LOGIN_DAY, today());
+}
+async function useBio(b) {
+  if (b === 'entrar') {
+    if (!ownBio()) { open(); return; }
+    try { await bio.confirm(auth.currentUser.uid); } catch (e) {
+      if (!BIO_NO.includes(e.name)) console.error(e);
+      enter(n.enterPage, 'Entrar', { message: 'A biometria não foi confirmada. Tente de novo ou entre de outro jeito.' });
+      return;
+    }
+    localStorage.setItem(LOGIN_DAY, today());
+    bio.unlock();
+    open();
+  } else if (b === 'sair') { bio.off(); await push.stop().catch(() => {}); await fb.signOut(auth); }
+  else if (b === 'ligar') { await turnOnBio(); go('/meus-dados', 'Biometria ligada neste celular.'); }
+  else if (b === 'desligar') { bio.off(); bio.dontAsk(auth.currentUser.uid); go('/meus-dados', 'Biometria desligada neste celular.'); }
+}
+// Convite, uma única vez por conta em cada aparelho, só nas telas de início.
+function inviteBio(path) {
+  const { uid } = auth.currentUser || {};
+  if (!['/', '/entrar', '/criar', '/senha', '/equipe'].includes(path) || !me?.self || !me.accepted || !isImage(me.self.photo) || !bio.available() || ownBio() || bio.asked(uid) || document.querySelector('dialog')) return;
+  openSheet(async () => n.bioInvite(), { image, go, explain, label: t('bio_convite') }).then(({ box }) => {
+    box.addEventListener('close', () => { if (auth.currentUser?.uid === uid && me) bio.dontAsk(uid); });
+    box.querySelector('[data-depois]').addEventListener('click', () => { bio.dontAsk(uid); box.close(); });
+    box.querySelector('[data-ativar]').addEventListener('click', async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try { await turnOnBio(); box.close(); go(path, 'Biometria ligada neste celular.'); } catch (error) {
+        button.disabled = false;
+        box.querySelector('.msg')?.remove();
+        button.insertAdjacentHTML('beforebegin', String(html`<p class="msg err" role="alert">${explain(error)}</p>`));
+      }
+    });
+  });
 }
 // Um acesso é cada vez que alguém da equipe volta a usar o app depois de 30 minutos ou mais parado.
 function noteAccess() {
@@ -151,7 +212,7 @@ function savePassword(id, password) {
 
 // ---- Telas ----
 const editable = (p, secret) => p && withPhoto({ ...p, ...secret, id: p.id, cpf: v.fields.cpf(secret?.cpf || ''), ...(p.whatsapp && { whatsapp: v.fields.whatsapp(p.whatsapp) }) });
-const personForm = (p, key, message) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, accept: key === 'eu' && !me.self && !me.accepted, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
+const personForm = (p, key, message, notice) => show('Responsável', v.personPage({ person: p, self: key === 'eu', id: key === 'novo' || !p?.id ? undefined : key, message, notice, bio: bio.available() && (ownBio() ? 'ligada' : 'desligada'), accept: key === 'eu' && !me.self && !me.accepted, action: key === 'eu' ? '/meus-dados' : `/responsaveis/${key}` }));
 const childForm = (c, key, message) => show('Criança', v.childPage({ child: c, id: key === 'novo' ? undefined : key, message, action: `/filhos/${key}` }));
 
 // Lê de novo os cultos: o administrador pode ter criado um depois que este celular abriu o app.
@@ -419,7 +480,7 @@ const pages = {
       children: remember(children).sort(byName).map((c) => ({ ...c, ...presence(c), ...roomOf(c, rooms) })),
       people: remember(people).sort((a, b) => b.is_self - a.is_self || byName(a, b)) }));
   },
-  async mydata(message) { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu', message); },
+  async mydata(message, notice) { const secret = await get('people', me.self.id, 'private', 'dados'); return () => personForm(editable(me.self, secret), 'eu', message, notice); },
   async person(key, who) {
     if (key === 'novo') return () => personForm(who === 'mae' ? { relation: 'Mãe' } : undefined, key);
     const [p, secret] = await Promise.all([get('people', key), get('people', key, 'private', 'dados')]);
@@ -658,7 +719,8 @@ const myConsents = async () => (POLICY ? mine('consents') : []);
 async function route(path, notice) {
   const [, a = '', b, c, d] = path.split('/');
   const user = auth.currentUser;
-  if (!user) {
+  if (user && ownBio() && expired()) bio.lock();
+  if (!user || locked()) {
     const page = { criar: [n.createPage, 'Criar conta'], senha: [n.resetPage, 'Trocar a senha'] }[a] || [n.enterPage, 'Entrar'];
     return () => enter(...page, { message: notice, ok: true });
   }
@@ -706,7 +768,7 @@ async function route(path, notice) {
   }
   if (!me.self) return () => personForm(undefined, 'eu');
   if (!isImage(me.self.photo)) return async () => (await pages.mydata('Coloque a sua foto para continuar.'))();
-  if (a === 'meus-dados') return pages.mydata();
+  if (a === 'meus-dados') return pages.mydata(null, notice);
   if (a === 'responsaveis' && b) return pages.person(b, c);
   if (a === 'filhos' && b) return pages.child(b);
   if (a === 'passe') return pages.pass(b);
@@ -719,7 +781,7 @@ async function open() {
   try {
     photos = {};
     const draw = await route(path, notice);
-    if (mark === turn) draw();
+    if (mark === turn) { draw(); inviteBio(path); }
   } catch (e) {
     if (mark === turn) problem('Não deu certo', explain(e));
   }
@@ -860,13 +922,14 @@ async function eraseHistory(match = () => true) {
 }
 async function deleteAccount() {
   const user = auth.currentUser;
-  if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 240000) throw new Invalid('Por segurança, saia, entre de novo e exclua a conta em seguida.');
+  if (Date.now() - Date.parse(user.metadata.lastSignInTime) > 240000) throw new Invalid('Por segurança, saia, entre de novo com a senha ou o Google e exclua a conta em seguida.');
   await eraseHistory();
   await push.stop().catch(() => {});
   const [children, people, devices, consents] = await Promise.all([mine('children'), mine('people'), mine('devices'), myConsents()]);
   await Promise.all([...devices.map((x) => fb.deleteDoc(ref('devices', x.id))), ...consents.map((x) => fb.deleteDoc(ref('consents', x.id))), ...children.map((x) => erase('children', x.id)), ...people.map((x) => erase('people', x.id))]);
   await fb.deleteDoc(ref('accounts', myEmail())).catch(() => {});
   localStorage.removeItem('kids-conta');
+  bio.off();
   await fb.deleteUser(user);
   go('/entrar', 'Sua conta e os dados foram excluídos.');
 }
@@ -924,6 +987,7 @@ async function access(path, f) {
     if (path === '/google') {
       const before = auth.currentUser?.uid;
       await fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+      settleBio();
       if (before === auth.currentUser.uid) await checkVerified(); // esperava o link do e-mail e entrou com o Google: a conta é a mesma, então o Firebase não avisa
       return null;
     }
@@ -933,16 +997,24 @@ async function access(path, f) {
       return go('/entrar', 'Se este e-mail tiver conta, o link para trocar a senha chega em alguns minutos. Olhe também no spam ou no Lixo Eletrônico.');
     }
     if (path === '/entrar') {
+      const before = auth.currentUser?.uid;
       await fb.signInWithEmailAndPassword(auth, email, f.password);
       if (f.save) savePassword(email, f.password);
+      if (settle(before)) open();
       return null;
     }
     if (f.password.length < 8) throw new Invalid('A senha precisa ter 8 letras ou números, ou mais.');
     let user;
-    try { ({ user } = await fb.createUserWithEmailAndPassword(auth, email, f.password)); } catch (e) {
+    try { ({ user } = await fb.createUserWithEmailAndPassword(auth, email, f.password)); settleBio(); if (f.save) savePassword(email, f.password); } catch (e) {
       if (e.code !== 'auth/email-already-in-use') throw e;
       // Quem criou a conta e não confirmou o e-mail costuma tentar criar de novo: com a mesma senha, entra e continua de onde parou.
-      try { return await fb.signInWithEmailAndPassword(auth, email, f.password); } catch (again) {
+      try {
+        const before = auth.currentUser?.uid;
+        await fb.signInWithEmailAndPassword(auth, email, f.password);
+        if (f.save) savePassword(email, f.password);
+        if (settle(before)) open();
+        return null;
+      } catch (again) {
         if (!['auth/invalid-credential', 'auth/wrong-password'].includes(again.code)) throw again;
         return enter(n.enterPage, 'Entrar', { email, message: 'Este e-mail já tem conta, mas a senha é outra. Digite a senha que você criou antes ou toque em "Esqueci minha senha".' });
       }
@@ -956,7 +1028,8 @@ async function submit(path, f) {
   const [, a, b, c, d] = path.split('/');
   try {
     if (['/google', '/entrar', '/criar', '/senha'].includes(path)) await access(path, f);
-    else if (path === '/sair') { await push.stop().catch(() => {}); await fb.signOut(auth); }
+    else if (a === 'biometria') await useBio(b);
+    else if (path === '/sair') { await push.stop().catch(() => {}); if (ownBio()) lockApp(); else await fb.signOut(auth); }
     else if (path === '/avisos' && f.desligar) { await push.disable(); go('/', 'Avisos desligados neste celular.'); } else if (path === '/avisos') go('/', await push.enable() ? 'Avisos ativados neste celular.' : 'Os avisos não foram ativados. Você pode tentar de novo quando quiser.');
     else if (path === '/confirmado') {
       if (!await checkVerified()) enter(n.verifyPage, 'Confirme seu e-mail', { email: auth.currentUser.email, message: 'Ainda não recebemos a confirmação. Toque no link que está no e-mail.' });
@@ -1093,12 +1166,15 @@ setupComplete(async (id) => {
 }, { image, go, explain });
 addEventListener('hashchange', open);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !auth.currentUser) return;
+  if (document.hidden || !auth.currentUser || locked()) return;
   if (expired()) { endDay(); return; }
   noteAccess();
   checkCalls();
   if (!auth.currentUser.emailVerified) checkVerified().catch(() => {});
   else if (/^#?\/?$|^#\/passe\//.test(location.hash)) open(); // a equipe pode ter lido o QR Code enquanto o app estava fechado
 });
+// Trancado em outra aba: tranca aqui também.
+addEventListener('storage', (e) => { if (e.key === bio.KEY_NAME && me && locked()) lockApp(); });
+await bio.check();
 try { await loadBrand(); } catch (e) { explain(e); }
-fb.onAuthStateChanged(auth, () => { me = null; v.setAccess(() => true); kidsInside = false; document.querySelector('dialog.call')?.remove(); open(); });
+fb.onAuthStateChanged(auth, () => { forgetMe(); open(); });

@@ -118,8 +118,9 @@ const photoField = (row, text, key) => html`<div class="crop" data-photo="${row?
 <div class="tools" hidden><p class="soft center">Arraste a foto para centralizar o rosto no círculo.</p><label>Zoom<input type="range" min="1" max="4" step="0.01" value="1"></label></div>
 <button class="alt adjust" type="button" hidden>Ajustar foto</button><input type="hidden" name="photo_draft" value="${row?.photo_draft}"></div>`;
 
-export const personPage = ({ person: p = {}, self, message, action, id, accept }) => html`<main>
-<div>${heading(self ? t('pessoa_eu') : id ? 'Editar responsável' : p.relation === 'Mãe' ? 'Cadastrar a mãe' : t('pessoa_novo'), '/')}<p class="soft">${self ? t('pessoa_eu_texto') : t('pessoa_texto')}</p></div>${error(message)}
+const bioSwitch = (on) => html`<form method="post" action="/biometria/${on ? 'desligar' : 'ligar'}"><button class="push-switch ${on ? 'on' : ''}" role="switch" aria-checked="${String(on)}"><span class="grow"><strong>${t('bio_titulo')}</strong><small>${t('bio_texto')}</small></span><i></i></button></form>`;
+export const personPage = ({ person: p = {}, self, message, action, id, accept, bio, notice }) => html`<main>
+<div>${heading(self ? t('pessoa_eu') : id ? 'Editar responsável' : p.relation === 'Mãe' ? 'Cadastrar a mãe' : t('pessoa_novo'), '/')}<p class="soft">${self ? t('pessoa_eu_texto') : t('pessoa_texto')}</p></div>${error(message)}${notice && html`<p class="msg" role="status">${notice}</p>`}
 <form method="post" action="${action}" enctype="multipart/form-data">
 <label>${t('campo_nome')}<input name="name" value="${p.name}" maxlength="120" required></label>
 <label>${t('pessoa_parentesco')}${free('relation')}<select name="relation" ${must('relation')}><option value="">Escolha</option>${[...new Set([...options().relations, p.relation].filter(Boolean))].map((r) => html`<option ${p.relation === r ? html`selected` : ''}>${r}</option>`)}</select></label>
@@ -131,6 +132,7 @@ ${accept && acceptPolicy}
 <button>Salvar</button></form>
 ${self && !id && html`<form method="post" action="/sair"><button class="link">Sair</button></form>`}
 ${id && !self && html`<form method="post" action="/responsaveis/${id}/excluir" data-confirm="Excluir este responsável?"><button class="link bad">Excluir responsável</button></form>`}
+${self && id && bio && bioSwitch(bio === 'ligada')}
 ${self && id && html`<div class="row wrap"><form method="post" action="/sair"><button class="link">Sair</button></form><form method="post" action="/conta/excluir" data-confirm="Excluir sua conta e seus filhos? Não dá para desfazer."><button class="link bad">Excluir minha conta</button></form></div>`}</main>`;
 
 export const childPage = ({ child: c = {}, message, action, id }) => html`<main>${heading(id ? 'Editar criança' : t('crianca_titulo'), '/')}${error(message)}
