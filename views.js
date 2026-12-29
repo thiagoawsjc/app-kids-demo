@@ -167,7 +167,7 @@ ${!children.length && html`<a class="btn" href="/filhos/novo">${t('inicio_cadast
 ${pushCard(push)}
 <div class="row"><h2 class="grow">${t('inicio_responsaveis')}</h2>${iconLink('plus', 'Adicionar responsável', '/responsaveis/novo', 'fill')}</div>
 ${options().relations.includes('Mãe') && !people.some((p) => p.relation === 'Mãe') && html`<a class="msg warn" href="/responsaveis/novo/mae">${t('inicio_falta_mae')}</a>`}
-<ul>${people.map((p) => html`<li class="row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div>${iconLink('pencil', `Editar ${p.name}`, p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`)}</li>`)}</ul></main>`;
+<ul>${people.map((p) => html`<li class="card row">${pic('pessoa', p)}<div class="grow"><h3>${p.name}</h3><p class="soft">${p.relation}, ${!p.can_pickup ? 'não pode retirar' : p.has_photo ? 'pode retirar' : 'falta a foto para poder retirar'}</p></div>${iconLink('pencil', `Editar ${p.name}`, p.is_self ? '/meus-dados' : `/responsaveis/${p.id}`)}</li>`)}</ul></main>`;
 };
 
 export const passPage = ({ pass: p }) => html`<main class="raised"><section class="card"><div class="row">${kidPic({ id: p.child_id, name: p.child, has_photo: p.has_photo, room_icon: p.room_icon })}<div><h1>${p.child}</h1><p class="soft">${ageText(p.birth)}, ${p.room ? `Sala ${p.room}` : 'sala a definir'}</p></div></div>
